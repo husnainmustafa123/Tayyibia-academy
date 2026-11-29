@@ -40,7 +40,8 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
     )
 
     var selectedClass by remember { mutableStateOf<String?>(null) }
-    var searchText by remember { mutableStateOf("") }
+    var globalSearch by remember { mutableStateOf("") }
+    var classSearch by remember { mutableStateOf("") }
     var showAddForm by remember { mutableStateOf(false) }
     var selectedStudent by remember { mutableStateOf<Student?>(null) }
 
@@ -60,14 +61,22 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
         )
     }
 
+    val globalResults = students.filter {
+        globalSearch.isNotBlank() &&
+        (
+            it.rollNumber.contains(globalSearch.trim(), ignoreCase = true) ||
+            it.name.contains(globalSearch.trim(), ignoreCase = true)
+        )
+    }
+
     val currentClass = selectedClass
 
-    val filteredStudents = students.filter {
+    val classResults = students.filter {
         it.className == currentClass &&
         (
-            searchText.isBlank() ||
-            it.rollNumber.contains(searchText.trim()) ||
-            it.name.contains(searchText.trim())
+            classSearch.isBlank() ||
+            it.rollNumber.contains(classSearch.trim(), ignoreCase = true) ||
+            it.name.contains(classSearch.trim(), ignoreCase = true)
         )
     }
 
@@ -87,9 +96,9 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
             ) {
                 TextButton(
                     onClick = {
-                        if (selectedClass != null) {
+                        if (currentClass != null) {
                             selectedClass = null
-                            searchText = ""
+                            classSearch = ""
                         } else {
                             onBack()
                         }
@@ -108,9 +117,53 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                 )
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
             if (currentClass == null) {
+
+                Text(
+                    "رول نمبر یا نام سے طالب علم تلاش کریں",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudentGreen
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = globalSearch,
+                    onValueChange = { globalSearch = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = {
+                        Text("رول نمبر یا طالب علم کا نام لکھیں")
+                    },
+                    singleLine = true
+                )
+
+                if (globalSearch.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        "تلاش کے نتائج: ${globalResults.size}",
+                        color = StudentGreen,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (globalResults.isEmpty()) {
+                        Text(
+                            "کوئی طالب علم نہیں ملا",
+                            color = Color.Red
+                        )
+                    }
+
+                    globalResults.forEach { student ->
+                        StudentCard(student) {
+                            selectedStudent = student
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
 
                 Text(
                     "جماعت منتخب کریں",
@@ -119,17 +172,16 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                     color = StudentGreen
                 )
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
 
                 classes.forEach { className ->
-
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 6.dp)
                             .clickable {
                                 selectedClass = className
-                                searchText = ""
+                                classSearch = ""
                             },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
@@ -152,9 +204,8 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                             Spacer(Modifier.weight(1f))
 
                             Text(
-                                "کھولیں  ←",
-                                color = StudentGreen,
-                                fontSize = 16.sp
+                                "کھولیں ←",
+                                color = StudentGreen
                             )
                         }
                     }
@@ -169,7 +220,7 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                     color = StudentGreen
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
                 Button(
                     onClick = {
@@ -185,17 +236,17 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                         containerColor = StudentGreen
                     )
                 ) {
-                    Text("＋ نیا طالب علم شامل کریں", fontSize = 18.sp)
+                    Text("＋ نیا طالب علم شامل کریں")
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
 
                 OutlinedTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
+                    value = classSearch,
+                    onValueChange = { classSearch = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = {
-                        Text("رول نمبر یا طالب علم کا نام تلاش کریں")
+                        Text("اس جماعت میں رول نمبر یا نام تلاش کریں")
                     },
                     singleLine = true
                 )
@@ -203,49 +254,18 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    "کل طلبہ: ${filteredStudents.size}",
+                    "کل طلبہ: ${classResults.size}",
                     color = StudentGreen,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(Modifier.height(10.dp))
-
                 LazyColumn(
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(filteredStudents) { student ->
-
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 5.dp)
-                                .clickable {
-                                    selectedStudent = student
-                                },
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp)
-                            ) {
-                                Text(
-                                    "رول نمبر: ${student.rollNumber}",
-                                    color = StudentGreen,
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Text(
-                                    student.name,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Text("والد: ${student.fatherName}")
-                                Text("جماعت: ${student.className}")
-                            }
+                    items(classResults) { student ->
+                        StudentCard(student) {
+                            selectedStudent = student
                         }
                     }
                 }
@@ -256,9 +276,7 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
     if (showAddForm && currentClass != null) {
         AlertDialog(
             onDismissRequest = { showAddForm = false },
-            title = {
-                Text("نیا طالب علم شامل کریں")
-            },
+            title = { Text("نیا طالب علم شامل کریں") },
             text = {
                 Column {
                     OutlinedTextField(
@@ -292,10 +310,7 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                     )
 
                     if (formMessage.isNotEmpty()) {
-                        Text(
-                            formMessage,
-                            color = Color.Red
-                        )
+                        Text(formMessage, color = Color.Red)
                     }
                 }
             },
@@ -307,7 +322,7 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                             studentName.isBlank() ||
                             fatherName.isBlank()
                         ) {
-                            formMessage = "تمام ضروری معلومات درج کریں"
+                            formMessage = "ضروری معلومات درج کریں"
                         } else if (
                             students.any {
                                 it.className == currentClass &&
@@ -343,14 +358,12 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
     selectedStudent?.let { student ->
         AlertDialog(
             onDismissRequest = { selectedStudent = null },
-            title = {
-                Text("طالب علم کی مکمل معلومات")
-            },
+            title = { Text("طالب علم کا ریکارڈ") },
             text = {
                 Column {
                     Text("رول نمبر: ${student.rollNumber}")
                     Text("نام: ${student.name}")
-                    Text("والد کا نام: ${student.fatherName}")
+                    Text("والد: ${student.fatherName}")
                     Text("جماعت: ${student.className}")
                     Text("رابطہ نمبر: ${student.phone}")
                 }
@@ -363,5 +376,39 @@ fun StudentsScreen(onBack: () -> Unit = {}) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun StudentCard(
+    student: Student,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                "رول نمبر: ${student.rollNumber}",
+                color = StudentGreen,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                student.name,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text("والد: ${student.fatherName}")
+            Text("جماعت: ${student.className}")
+        }
     }
 }
