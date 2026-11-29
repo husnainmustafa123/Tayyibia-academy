@@ -4,6 +4,7 @@ package com.tayyibia.academy
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,15 +14,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import kotlinx.coroutines.launch
@@ -62,7 +63,6 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
-
     val scope = rememberCoroutineScope()
 
     CompositionLocalProvider(
@@ -89,23 +89,38 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 
                 Spacer(Modifier.height(22.dp))
 
-                Text(
-                    "دارالعلوم طیبیہ طاہریہ اکیڈمی",
-                    color = Green,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Green
+                    ),
+                    shape = RoundedCornerShape(22.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            "دارالعلوم طیبیہ طاہریہ اکیڈمی",
+                            color = Color.White,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
 
-                Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                Text(
-                    "مرکزی انتظامی نظام",
-                    color = Gold,
-                    fontSize = 19.sp
-                )
+                        Text(
+                            "مرکزی انتظامی نظام",
+                            color = Gold,
+                            fontSize = 18.sp
+                        )
+                    }
+                }
 
-                Spacer(Modifier.height(35.dp))
+                Spacer(Modifier.height(28.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -125,7 +140,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                             fontWeight = FontWeight.Bold
                         )
 
-                        Spacer(Modifier.height(25.dp))
+                        Spacer(Modifier.height(24.dp))
 
                         OutlinedTextField(
                             value = email,
@@ -138,7 +153,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                             )
                         )
 
-                        Spacer(Modifier.height(15.dp))
+                        Spacer(Modifier.height(16.dp))
 
                         OutlinedTextField(
                             value = password,
@@ -150,7 +165,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                 PasswordVisualTransformation()
                         )
 
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(24.dp))
 
                         Button(
                             onClick = {
@@ -160,6 +175,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                     scope.launch {
                                         loading = true
                                         message = ""
+
                                         try {
                                             supabase.auth.signInWith(Email) {
                                                 this.email = email.trim()
@@ -167,7 +183,8 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                             }
                                             onLoginSuccess()
                                         } catch (e: Exception) {
-                                            message = "لاگ اِن ناکام: ${e.message}"
+                                            message =
+                                                "لاگ اِن ناکام: ${e.message}"
                                         } finally {
                                             loading = false
                                         }
@@ -180,7 +197,8 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                             enabled = !loading,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Green
-                            )
+                            ),
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             if (loading) {
                                 CircularProgressIndicator(
@@ -188,7 +206,10 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                     modifier = Modifier.size(24.dp)
                                 )
                             } else {
-                                Text("لاگ اِن کریں", fontSize = 20.sp)
+                                Text(
+                                    "لاگ اِن کریں",
+                                    fontSize = 20.sp
+                                )
                             }
                         }
 
@@ -218,7 +239,9 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 
 @Composable
 fun DashboardScreen(onLogout: () -> Unit) {
-    var selectedPage by remember { mutableStateOf("ڈیش بورڈ") }
+    var selectedPage by remember {
+        mutableStateOf("ڈیش بورڈ")
+    }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
@@ -227,101 +250,146 @@ fun DashboardScreen(onLogout: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             color = Cream
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-            ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Green
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Column(Modifier.padding(20.dp)) {
-                        Text(
-                            "دارالعلوم طیبیہ طاہریہ اکیڈمی",
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "مرکزی انتظامی ڈیش بورڈ",
-                            color = Gold,
-                            fontSize = 17.sp
-                        )
+            if (selectedPage == "طلبہ کا ریکارڈ") {
+                StudentsScreen(
+                    onBack = {
+                        selectedPage = "ڈیش بورڈ"
                     }
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                Text(
-                    selectedPage,
-                    color = Green,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold
                 )
-
-                Spacer(Modifier.height(16.dp))
-
-                if (selectedPage == "ڈیش بورڈ") {
-                    DashboardCard("طلبہ کی تعداد", "طلبہ کا ریکارڈ")
-                    DashboardCard("اساتذہ کی تعداد", "اساتذہ کا ریکارڈ")
-                    DashboardCard("آج کی حاضری", "حاضری کا نظام")
-                    DashboardCard("قرآنِ کریم", "سبق، سبقی اور منزل")
-                } else {
-                    PageContent(selectedPage)
-                }
-
-                Spacer(Modifier.height(20.dp))
-
-                Text(
-                    "انتظامی شعبے",
-                    color = Green,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                val pages = listOf(
-                    "ڈیش بورڈ",
-                    "طلبہ کا ریکارڈ",
-                    "اساتذہ کا ریکارڈ",
-                    "طلبہ کی حاضری",
-                    "اساتذہ کی حاضری",
-                    "سبق، سبقی اور منزل",
-                    "امتحانات اور نتائج",
-                    "رپورٹس",
-                    "صارفین اور اجازتیں"
-                )
-
-                pages.forEach { page ->
-                    Button(
-                        onClick = { selectedPage = page },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor =
-                                if (selectedPage == page) Green
-                                else Color(0xFF387B68)
-                        )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp)
+                ) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = Green
+                        ),
+                        shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text(page, fontSize = 17.sp)
+                        Column(
+                            modifier = Modifier.padding(20.dp)
+                        ) {
+                            Text(
+                                "دارالعلوم طیبیہ طاہریہ اکیڈمی",
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(
+                                "مرکزی انتظامی ڈیش بورڈ",
+                                color = Gold,
+                                fontSize = 17.sp
+                            )
+                        }
                     }
-                }
 
-                Spacer(Modifier.height(15.dp))
+                    Spacer(Modifier.height(20.dp))
 
-                OutlinedButton(
-                    onClick = onLogout,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("لاگ آؤٹ کریں", color = Green)
+                    Text(
+                        selectedPage,
+                        color = Green,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(16.dp))
+
+                    if (selectedPage == "ڈیش بورڈ") {
+                        DashboardCard(
+                            "طلبہ کی تعداد",
+                            "طلبہ کا ریکارڈ",
+                            onClick = {
+                                selectedPage = "طلبہ کا ریکارڈ"
+                            }
+                        )
+
+                        DashboardCard(
+                            "اساتذہ کی تعداد",
+                            "اساتذہ کا ریکارڈ",
+                            onClick = {
+                                selectedPage = "اساتذہ کا ریکارڈ"
+                            }
+                        )
+
+                        DashboardCard(
+                            "آج کی حاضری",
+                            "حاضری کا نظام",
+                            onClick = {
+                                selectedPage = "طلبہ کی حاضری"
+                            }
+                        )
+
+                        DashboardCard(
+                            "قرآنِ کریم",
+                            "سبق، سبقی اور منزل",
+                            onClick = {
+                                selectedPage = "سبق، سبقی اور منزل"
+                            }
+                        )
+                    } else {
+                        PageContent(selectedPage)
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    Text(
+                        "انتظامی شعبے",
+                        color = Green,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    val pages = listOf(
+                        "ڈیش بورڈ",
+                        "طلبہ کا ریکارڈ",
+                        "اساتذہ کا ریکارڈ",
+                        "طلبہ کی حاضری",
+                        "اساتذہ کی حاضری",
+                        "سبق، سبقی اور منزل",
+                        "امتحانات اور نتائج",
+                        "رپورٹس",
+                        "صارفین اور اجازتیں"
+                    )
+
+                    pages.forEach { page ->
+                        Button(
+                            onClick = {
+                                selectedPage = page
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor =
+                                    if (selectedPage == page)
+                                        Green
+                                    else Color(0xFF387B68)
+                            )
+                        ) {
+                            Text(page, fontSize = 17.sp)
+                        }
+                    }
+
+                    Spacer(Modifier.height(15.dp))
+
+                    OutlinedButton(
+                        onClick = onLogout,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "لاگ آؤٹ کریں",
+                            color = Green
+                        )
+                    }
                 }
             }
         }
@@ -329,11 +397,16 @@ fun DashboardScreen(onLogout: () -> Unit) {
 }
 
 @Composable
-fun DashboardCard(title: String, description: String) {
+fun DashboardCard(
+    title: String,
+    description: String,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp)
+            .clickable { onClick() },
         colors = CardDefaults.cardColors(
             containerColor = Color.White
         ),
@@ -346,8 +419,13 @@ fun DashboardCard(title: String, description: String) {
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold
             )
+
             Spacer(Modifier.height(6.dp))
-            Text(description, color = Color.DarkGray)
+
+            Text(
+                description,
+                color = Color.DarkGray
+            )
         }
     }
 }
@@ -372,38 +450,29 @@ fun PageContent(page: String) {
             Spacer(Modifier.height(12.dp))
 
             when (page) {
-                "طلبہ کا ریکارڈ" -> {
-                    Text("نام | والد کا نام | جماعت | داخلہ نمبر")
-                    Text("طلبہ کا ریکارڈ یہاں دکھایا جائے گا")
-                }
-                "اساتذہ کا ریکارڈ" -> {
-                    Text("نام | مضمون | رابطہ | ذمہ داری")
+                "اساتذہ کا ریکارڈ" ->
                     Text("اساتذہ کا ریکارڈ یہاں دکھایا جائے گا")
-                }
-                "طلبہ کی حاضری" -> {
-                    Text("طالب علم | تاریخ | حاضر / غیر حاضر")
+
+                "طلبہ کی حاضری" ->
                     Text("طلبہ کی حاضری کا جدول یہاں آئے گا")
-                }
-                "اساتذہ کی حاضری" -> {
-                    Text("استاد | تاریخ | حاضر / غیر حاضر")
+
+                "اساتذہ کی حاضری" ->
                     Text("حاضری صرف منتظم درج کرے گا")
-                }
-                "سبق، سبقی اور منزل" -> {
+
+                "سبق، سبقی اور منزل" ->
                     Text("طالب علم | سبق | سبقی | منزل")
-                    Text("قرآنِ کریم کی کارکردگی یہاں آئے گی")
-                }
-                "امتحانات اور نتائج" -> {
+
+                "امتحانات اور نتائج" ->
                     Text("طالب علم | امتحان | نمبر | نتیجہ")
-                }
-                "رپورٹس" -> {
+
+                "رپورٹس" ->
                     Text("ماہانہ حاضری اور تعلیمی رپورٹس")
-                }
-                "صارفین اور اجازتیں" -> {
+
+                "صارفین اور اجازتیں" ->
                     Text("مجاز صارفین اور ان کے اختیارات")
-                }
-                else -> {
+
+                else ->
                     Text("ریکارڈ یہاں دکھایا جائے گا")
-                }
             }
         }
     }
