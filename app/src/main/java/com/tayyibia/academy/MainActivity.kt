@@ -1,5 +1,7 @@
+
 package com.tayyibia.academy
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,8 +22,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.auth.providers.builtin.Email
 import kotlinx.coroutines.launch
@@ -37,7 +42,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        recoveryMode = intent?.data?.scheme == "com.tayyibia.academy"
+        recoveryMode =
+            intent?.data?.scheme == "com.tayyibia.academy"
 
         supabase.handleDeeplinks(intent)
 
@@ -46,11 +52,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        recoveryMode = intent.data?.scheme == "com.tayyibia.academy"
+        recoveryMode =
+            intent.data?.scheme == "com.tayyibia.academy"
+
         supabase.handleDeeplinks(intent)
     }
 }
@@ -58,7 +66,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AcademyApp(isRecovery: Boolean) {
 
-    var email by remember { mutableStateOf("bsft3001@gmail.com") }
+    var email by remember {
+        mutableStateOf("bsft3001@gmail.com")
+    }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -67,8 +77,7 @@ fun AcademyApp(isRecovery: Boolean) {
     val scope = rememberCoroutineScope()
 
     CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalLayoutDirection provides
-            androidx.compose.ui.unit.LayoutDirection.Rtl
+        LocalLayoutDirection provides LayoutDirection.Rtl
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -163,11 +172,15 @@ fun AcademyApp(isRecovery: Boolean) {
                         Spacer(Modifier.height(24.dp))
 
                         if (!isRecovery) {
-
                             OutlinedTextField(
                                 value = email,
-                                onValueChange = { email = it },
-                                label = { Text("ای میل درج کریں") },
+                                onValueChange = {
+                                    email = it
+                                    message = ""
+                                },
+                                label = {
+                                    Text("ای میل درج کریں")
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
@@ -211,7 +224,7 @@ fun AcademyApp(isRecovery: Boolean) {
                                     message = ""
                                 },
                                 label = {
-                                    Text("نیا پاس ورڈ دوبارہ درج کریں")
+                                    Text("پاس ورڈ دوبارہ درج کریں")
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
@@ -226,16 +239,19 @@ fun AcademyApp(isRecovery: Boolean) {
                             onClick = {
                                 if (password.isBlank()) {
                                     message = "پاس ورڈ درج کریں"
-                                } else if (isRecovery &&
-                                    password.length < 8
+                                } else if (
+                                    isRecovery && password.length < 8
                                 ) {
-                                    message = "پاس ورڈ کم از کم 8 حروف کا ہو"
-                                } else if (isRecovery &&
+                                    message =
+                                        "پاس ورڈ کم از کم 8 حروف کا ہو"
+                                } else if (
+                                    isRecovery &&
                                     password != confirmPassword
                                 ) {
-                                    message = "دونوں پاس ورڈ ایک جیسے نہیں"
-                                } else if (!isRecovery &&
-                                    email.isBlank()
+                                    message =
+                                        "دونوں پاس ورڈ ایک جیسے نہیں"
+                                } else if (
+                                    !isRecovery && email.isBlank()
                                 ) {
                                     message = "ای میل درج کریں"
                                 } else {
@@ -246,21 +262,28 @@ fun AcademyApp(isRecovery: Boolean) {
                                         try {
                                             if (isRecovery) {
                                                 supabase.auth.updateUser {
-                                                    this.password = password
+                                                    this.password =
+                                                        password
                                                 }
+
                                                 message =
                                                     "الحمدللہ! پاس ورڈ تبدیل ہوگیا"
                                             } else {
-                                                supabase.auth.signInWith(Email) {
-                                                    this.email = email.trim()
-                                                    this.password = password
+                                                supabase.auth.signInWith(
+                                                    Email
+                                                ) {
+                                                    this.email =
+                                                        email.trim()
+                                                    this.password =
+                                                        password
                                                 }
+
                                                 message =
                                                     "الحمدللہ! لاگ اِن کامیاب ہوا"
                                             }
                                         } catch (e: Exception) {
                                             message =
-                                                "عمل مکمل نہیں ہوا: ${e.message}"
+                                                "خرابی: ${e.message}"
                                         } finally {
                                             loading = false
                                         }
@@ -293,14 +316,57 @@ fun AcademyApp(isRecovery: Boolean) {
                             }
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        if (!isRecovery) {
+                            Spacer(Modifier.height(12.dp))
+
+                            TextButton(
+                                enabled = !loading,
+                                onClick = {
+                                    if (email.isBlank()) {
+                                        message =
+                                            "پہلے اپنی ای میل درج کریں"
+                                    } else {
+                                        scope.launch {
+                                            loading = true
+                                            message = ""
+
+                                            try {
+                                                supabase.auth
+                                                    .resetPasswordForEmail(
+                                                        email = email.trim(),
+                                                        redirectUrl =
+                                                            "com.tayyibia.academy://login-callback"
+                                                    )
+
+                                                message =
+                                                    "پاس ورڈ ری سیٹ ای میل بھیج دی گئی ہے"
+                                            } catch (e: Exception) {
+                                                message =
+                                                    "خرابی: ${e.message}"
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    "پاس ورڈ بھول گئے؟",
+                                    color = Green,
+                                    fontSize = 16.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
 
                         if (message.isNotEmpty()) {
                             Text(
                                 text = message,
                                 color = if (
                                     message.contains("کامیاب") ||
-                                    message.contains("تبدیل ہوگیا")
+                                    message.contains("تبدیل ہوگیا") ||
+                                    message.contains("بھیج دی گئی")
                                 ) Green else Color.Red,
                                 textAlign = TextAlign.Center,
                                 fontSize = 14.sp
