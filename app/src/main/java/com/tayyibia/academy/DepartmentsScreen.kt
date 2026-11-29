@@ -11,11 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
 
 private val DeptGreen = Color(0xFF00543F)
 private val DeptCream = Color(0xFFFFF8E7)
@@ -25,13 +25,17 @@ fun DepartmentsScreen(
     onBack: () -> Unit = {},
     onClassSelected: (String, String) -> Unit = { _, _ -> }
 ) {
-    val departments = listOf("شعبہ حفظ", "شعبہ ناظرہ", "شعبہ درسِ نظامی")
+    val departments = listOf(
+        "شعبہ حفظ",
+        "شعبہ ناظرہ",
+        "شعبہ درس نظامی"
+    )
 
     val classes = remember {
         mutableStateMapOf(
-            "شعبہ حفظ" to (1..6).map { "حفظ جماعت $it" }.toMutableList(),
-            "شعبہ ناظرہ" to (1..4).map { "ناظرہ جماعت $it" }.toMutableList(),
-            "شعبہ درسِ نظامی" to mutableListOf(
+            "شعبہ حفظ" to (1..6).map { "جماعت حفظ $it" },
+            "شعبہ ناظرہ" to (1..4).map { "جماعت ناظرہ $it" },
+            "شعبہ درس نظامی" to listOf(
                 "عامہ اول",
                 "عامہ دوم",
                 "خاصہ اول",
@@ -44,7 +48,9 @@ fun DepartmentsScreen(
         )
     }
 
-    var selectedDepartment by remember { mutableStateOf<String?>(null) }
+    var selectedDepartment by remember {
+        mutableStateOf<String?>(null)
+    }
     var showAddDialog by remember { mutableStateOf(false) }
     var newClassName by remember { mutableStateOf("") }
 
@@ -74,10 +80,10 @@ fun DepartmentsScreen(
                             }
                         }
                     ) {
-                        Text("واپس", color = DeptGreen)
+                        Text("واپس", color = DeptGreen, fontSize = 17.sp)
                     }
 
-                    Spacer(Modifier.weight(1f))
+                    Spacer(modifier = Modifier.weight(1f))
 
                     Text(
                         "طلبہ کا ریکارڈ",
@@ -87,33 +93,37 @@ fun DepartmentsScreen(
                     )
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(35.dp))
 
                 if (selectedDepartment == null) {
                     Text(
                         "شعبہ منتخب کریں",
                         color = DeptGreen,
-                        fontSize = 24.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(25.dp))
 
                     departments.forEach { department ->
-                        DepartmentCard(department) {
-                            selectedDepartment = department
-                        }
-                        Spacer(Modifier.height(14.dp))
+                        DepartmentCard(
+                            title = department,
+                            subtitle = "${classes[department]?.size ?: 0} جماعتیں",
+                            onClick = {
+                                selectedDepartment = department
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
                     }
                 } else {
                     Text(
                         selectedDepartment!!,
                         color = DeptGreen,
-                        fontSize = 25.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
                     Button(
                         onClick = {
@@ -129,12 +139,12 @@ fun DepartmentsScreen(
                         shape = RoundedCornerShape(18.dp)
                     ) {
                         Text(
-                            "+ نئی جماعت بنائیں",
+                            "+ نئی جماعت شامل کریں",
                             fontSize = 19.sp
                         )
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(25.dp))
 
                     Text(
                         "جماعت منتخب کریں",
@@ -143,31 +153,49 @@ fun DepartmentsScreen(
                         fontWeight = FontWeight.Bold
                     )
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(15.dp))
 
                     classes[selectedDepartment]?.forEach { className ->
-                        DepartmentCard(className) {
-                            onClassSelected(
-                                selectedDepartment!!,
-                                className
-                            )
-                        }
-                        Spacer(Modifier.height(12.dp))
+                        DepartmentCard(
+                            title = className,
+                            subtitle = "طلبہ کا ریکارڈ کھولیں",
+                            onClick = {
+                                onClassSelected(
+                                    selectedDepartment!!,
+                                    className
+                                )
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(15.dp))
                     }
                 }
+
+                Spacer(modifier = Modifier.height(25.dp))
+
+                Text(
+                    "دارالعلوم طیبیہ طاہریہ اکیڈمی",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = DeptGreen,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && selectedDepartment != null) {
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            title = { Text("نئی جماعت بنائیں") },
+            onDismissRequest = {
+                showAddDialog = false
+            },
+            title = {
+                Text("نئی جماعت بنائیں")
+            },
             text = {
                 OutlinedTextField(
                     value = newClassName,
                     onValueChange = { newClassName = it },
-                    label = { Text("جماعت کا نام") },
+                    label = { Text("جماعت کا نام لکھیں") },
                     singleLine = true
                 )
             },
@@ -176,7 +204,8 @@ fun DepartmentsScreen(
                     onClick = {
                         val name = newClassName.trim()
                         if (name.isNotEmpty()) {
-                            classes[selectedDepartment]?.add(name)
+                            val oldList = classes[selectedDepartment] ?: emptyList()
+                            classes[selectedDepartment!!] = oldList + name
                             showAddDialog = false
                         }
                     }
@@ -185,7 +214,11 @@ fun DepartmentsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
+                TextButton(
+                    onClick = {
+                        showAddDialog = false
+                    }
+                ) {
                     Text("منسوخ")
                 }
             }
@@ -196,29 +229,39 @@ fun DepartmentsScreen(
 @Composable
 private fun DepartmentCard(
     title: String,
+    subtitle: String,
     onClick: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(82.dp)
+            .height(105.dp)
             .clickable { onClick() },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = Color.White
         )
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.CenterEnd
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.End
         ) {
             Text(
                 title,
                 color = DeptGreen,
-                fontSize = 21.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                subtitle,
+                color = Color.DarkGray,
+                fontSize = 15.sp
             )
         }
     }
