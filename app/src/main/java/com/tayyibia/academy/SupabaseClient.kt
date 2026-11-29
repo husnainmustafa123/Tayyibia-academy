@@ -1,3 +1,4 @@
+
 package com.tayyibia.academy
 
 import io.github.jan.supabase.createSupabaseClient
@@ -8,6 +9,10 @@ val supabase = createSupabaseClient(
     supabaseUrl = "https://bsnsgmnsuyvgkzclscjm.supabase.co",
     supabaseKey = "sb_publishable_m7yGcs2ulA9GgrLyVyK8Og_SZDU5uFN"
 ) {
-    install(Auth)
+    install(Auth) {
+        scheme = "com.tayyibia.academy"
+        host = "login-callback"
+    }
+
     install(Postgrest)
 }
