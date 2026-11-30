@@ -18,7 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -66,6 +67,14 @@ data class StudentRecord(
     val admissionDate: String? = null
 )
 
+private fun normalizeStudentText(value: String?): String {
+    return value.orEmpty()
+        .trim()
+        .replace(Regex("\\s+"), "")
+        .replace("ي", "ی")
+        .replace("ك", "ک")
+}
+
 @Composable
 fun StudentsScreen(
     department: String = "",
@@ -73,7 +82,9 @@ fun StudentsScreen(
     onBack: () -> Unit = {}
 ) {
     var searchText by remember { mutableStateOf("") }
-    var selectedStudent by remember { mutableStateOf<StudentRecord?>(null) }
+    var selectedStudent by remember {
+        mutableStateOf<StudentRecord?>(null)
+    }
     var showAddForm by remember { mutableStateOf(false) }
 
     var rollNumber by remember { mutableStateOf("") }
@@ -84,30 +95,47 @@ fun StudentsScreen(
     var admissionDate by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
 
-    var students by remember { mutableStateOf(emptyList<StudentRecord>()) }
+    var students by remember {
+        mutableStateOf(emptyList<StudentRecord>())
+    }
+
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
 
-    suspend fun loadStudents() {
-        loading = true
-        try {
-            val records = supabase
-                .from("students")
-                .select()
-                .decodeList<StudentRecord>()
-
-            students = records.filter {
-                it.department == department &&
-                it.className == className
-            }
+    fun loadStudents() {
+        scope.launch {
+            loading = true
             message = ""
-        } catch (e: Exception) {
-            message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
-        } finally {
-            loading = false
+
+            try {
+                // پہلے تمام طلبہ حاصل کریں
+                val allRecords = supabase
+                    .from("students")
+                    .select()
+                    .decodeList<StudentRecord>()
+
+                // پھر منتخب شعبے اور جماعت کے مطابق فلٹر کریں
+                val selectedDepartment =
+                    normalizeStudentText(department)
+
+                val selectedClass =
+                    normalizeStudentText(className)
+
+                students = allRecords.filter { student ->
+                    normalizeStudentText(student.department) ==
+                        selectedDepartment &&
+                    normalizeStudentText(student.className) ==
+                        selectedClass
+                }
+
+            } catch (e: Exception) {
+                message = "ریکارڈ حاصل نہیں ہوا: ${e.message}"
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -115,143 +143,177 @@ fun StudentsScreen(
         loadStudents()
     }
 
-    val filteredStudents = students.filter {
+    val filteredStudents = students.filter { student ->
         searchText.isBlank() ||
-        it.rollNumber.orEmpty().contains(searchText.trim(), ignoreCase = true) ||
-        it.fullName.contains(searchText.trim(), ignoreCase = true)
+        student.rollNumber.orEmpty().contains(
+            searchText.trim(),
+            ignoreCase = true
+        ) ||
+        student.fullName.contains(
+            searchText.trim(),
+            ignoreCase = true
+        )
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = StudentCream
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = StudentCream
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
             ) {
-                TextButton(onClick = onBack) {
-                    Text("واپس", color = StudentGreen)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onBack) {
+                        Text("واپس", color = StudentGreen)
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    Text(
+                        "طلبہ کا ریکارڈ",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = StudentGreen
+                    )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(14.dp))
 
-                Text(
-                    "طلبہ کا ریکارڈ",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StudentGreen
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            if (department.isNotBlank()) {
                 Text(
                     department,
                     color = StudentGreen,
-                    fontSize = 17.sp
+                    fontSize = 18.sp
                 )
-            }
 
-            Text(
-                className,
-                color = StudentGreen,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    rollNumber = ""
-                    studentName = ""
-                    fatherName = ""
-                    schoolClass = ""
-                    dateOfBirth = ""
-                    admissionDate = ""
-                    phone = ""
-                    message = ""
-                    showAddForm = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = StudentGreen
+                Text(
+                    className,
+                    color = StudentGreen,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold
                 )
-            ) {
-                Text("＋ نیا طالب علم شامل کریں", fontSize = 18.sp)
-            }
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
 
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = {
-                    Text("رول نمبر یا نام تلاش کریں")
-                },
-                singleLine = true
-            )
+                Button(
+                    onClick = {
+                        rollNumber = ""
+                        studentName = ""
+                        fatherName = ""
+                        schoolClass = ""
+                        dateOfBirth = ""
+                        admissionDate = ""
+                        phone = ""
+                        message = ""
+                        showAddForm = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StudentGreen
+                    )
+                ) {
+                    Text(
+                        "+ نیا طالب علم شامل کریں",
+                        fontSize = 18.sp
+                    )
+                }
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
 
-            Text(
-                "کل طلبہ: ${filteredStudents.size}",
-                color = StudentGreen,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(16.dp),
-                    color = StudentGreen
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = { searchText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = {
+                        Text("رول نمبر یا نام تلاش کریں")
+                    },
+                    singleLine = true
                 )
-            }
 
-            if (message.isNotEmpty() && !showAddForm) {
-                Text(message, color = Color.Red)
-            }
+                Spacer(Modifier.height(12.dp))
 
-            LazyColumn(
-                modifier = Modifier.weight(1f)
-            ) {
-                items(filteredStudents) { student ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp)
-                            .clickable {
-                                selectedStudent = student
-                            },
-                        colors = CardDefaults.cardColors(
-                            containerColor = Color.White
+                Text(
+                    "کل طلبہ: ${filteredStudents.size}",
+                    color = StudentGreen,
+                    fontWeight = FontWeight.Bold
+                )
+
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.align(
+                            Alignment.CenterHorizontally
                         ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp)
+                        color = StudentGreen
+                    )
+                }
+
+                if (message.isNotEmpty()) {
+                    Text(
+                        message,
+                        color = Color.Red
+                    )
+                }
+
+                if (!loading && filteredStudents.isEmpty() &&
+                    message.isEmpty()
+                ) {
+                    Text(
+                        "اس جماعت میں ابھی کوئی طالب علم موجود نہیں",
+                        modifier = Modifier.padding(16.dp),
+                        color = StudentGreen
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(filteredStudents) { student ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                                .clickable {
+                                    selectedStudent = student
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp)
                         ) {
-                            Text(
-                                "رول نمبر: ${student.rollNumber.orEmpty()}",
-                                color = StudentGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                student.fullName,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("والد: ${student.guardianName.orEmpty()}")
-                            Text("مدرسہ جماعت: ${student.className.orEmpty()}")
-                            Text("اسکول کلاس: ${student.schoolClass.orEmpty()}")
+                            Column(
+                                modifier = Modifier.padding(16.dp)
+                            ) {
+                                Text(
+                                    "رول نمبر: ${student.rollNumber.orEmpty()}",
+                                    color = StudentGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    student.fullName,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    "والد: ${student.guardianName.orEmpty()}"
+                                )
+
+                                Text(
+                                    "مدرسہ جماعت: ${student.className.orEmpty()}"
+                                )
+
+                                Text(
+                                    "اسکول کلاس: ${student.schoolClass.orEmpty()}"
+                                )
+                            }
                         }
                     }
                 }
@@ -275,10 +337,7 @@ fun StudentsScreen(
                 ) {
                     OutlinedTextField(
                         value = rollNumber,
-                        onValueChange = {
-                            rollNumber = it
-                            message = ""
-                        },
+                        onValueChange = { rollNumber = it },
                         label = { Text("رول نمبر") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -303,21 +362,25 @@ fun StudentsScreen(
                     OutlinedTextField(
                         value = schoolClass,
                         onValueChange = { schoolClass = it },
-                        label = { Text("اسکول کلاس مثلاً پانچویں") },
+                        label = { Text("اسکول کلاس") },
                         singleLine = true
                     )
 
                     OutlinedTextField(
                         value = dateOfBirth,
                         onValueChange = { dateOfBirth = it },
-                        label = { Text("تاریخِ پیدائش (DD-MM-YYYY)") },
+                        label = {
+                            Text("تاریخ پیدائش (DD-MM-YYYY)")
+                        },
                         singleLine = true
                     )
 
                     OutlinedTextField(
                         value = admissionDate,
                         onValueChange = { admissionDate = it },
-                        label = { Text("تاریخِ داخلہ (DD-MM-YYYY)") },
+                        label = {
+                            Text("تاریخ داخلہ (DD-MM-YYYY)")
+                        },
                         singleLine = true
                     )
 
@@ -356,13 +419,14 @@ fun StudentsScreen(
                             !admissionDate.matches(
                                 Regex("\\d{2}-\\d{2}-\\d{4}")
                             ) -> {
-                                message = "تاریخ DD-MM-YYYY کی صورت میں لکھیں"
+                                message = "تاریخ DD-MM-YYYY میں لکھیں"
                             }
 
                             students.any {
-                                it.rollNumber == rollNumber.trim()
+                                it.rollNumber.orEmpty() ==
+                                    rollNumber.trim()
                             } -> {
-                                message = "یہ رول نمبر اس جماعت میں پہلے سے موجود ہے"
+                                message = "یہ رول نمبر پہلے سے موجود ہے"
                             }
 
                             else -> {
@@ -371,11 +435,16 @@ fun StudentsScreen(
                                     message = ""
 
                                     try {
-                                        val dob = dateOfBirth.split("-")
-                                            .let { "${it[2]}-${it[1]}-${it[0]}" }
+                                        val dobParts =
+                                            dateOfBirth.split("-")
+                                        val admissionParts =
+                                            admissionDate.split("-")
 
-                                        val admission = admissionDate.split("-")
-                                            .let { "${it[2]}-${it[1]}-${it[0]}" }
+                                        val dob =
+                                            "${dobParts[2]}-${dobParts[1]}-${dobParts[0]}"
+
+                                        val admission =
+                                            "${admissionParts[2]}-${admissionParts[1]}-${admissionParts[0]}"
 
                                         supabase.from("students").insert(
                                             StudentRecord(
@@ -391,10 +460,12 @@ fun StudentsScreen(
                                             )
                                         )
 
-                                        loadStudents()
                                         showAddForm = false
+                                        loadStudents()
+
                                     } catch (e: Exception) {
-                                        message = "محفوظ نہیں ہو سکا: ${e.message}"
+                                        message =
+                                            "محفوظ نہیں ہوا: ${e.message}"
                                     } finally {
                                         saving = false
                                     }
@@ -422,8 +493,12 @@ fun StudentsScreen(
 
     selectedStudent?.let { student ->
         AlertDialog(
-            onDismissRequest = { selectedStudent = null },
-            title = { Text("طالب علم کی مکمل معلومات") },
+            onDismissRequest = {
+                selectedStudent = null
+            },
+            title = {
+                Text("طالب علم کی مکمل معلومات")
+            },
             text = {
                 Column {
                     Text("رول نمبر: ${student.rollNumber.orEmpty()}")
@@ -432,8 +507,8 @@ fun StudentsScreen(
                     Text("شعبہ: ${student.department.orEmpty()}")
                     Text("مدرسہ جماعت: ${student.className.orEmpty()}")
                     Text("اسکول کلاس: ${student.schoolClass.orEmpty()}")
-                    Text("تاریخِ پیدائش: ${student.dateOfBirth.orEmpty()}")
-                    Text("تاریخِ داخلہ: ${student.admissionDate.orEmpty()}")
+                    Text("تاریخ پیدائش: ${student.dateOfBirth.orEmpty()}")
+                    Text("تاریخ داخلہ: ${student.admissionDate.orEmpty()}")
                     Text("رابطہ نمبر: ${student.guardianPhone.orEmpty()}")
                 }
             },
