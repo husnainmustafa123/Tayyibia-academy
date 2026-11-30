@@ -5,8 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,19 +18,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import io.github.jan.supabase.postgrest.from
 
 private val StudentGreen = Color(0xFF00543F)
 private val StudentCream = Color(0xFFFFF8E7)
 
-data class Student(
-    val rollNumber: String,
-    val name: String,
-    val fatherName: String,
-    val className: String,
-    val schoolClass: String,
-    val dateOfBirth: String,
-    val admissionDate: String,
-    val phone: String
+@Serializable
+data class StudentRecord(
+    val id: String? = null,
+
+    @SerialName("full_name")
+    val fullName: String,
+
+    @SerialName("guardian_name")
+    val guardianName: String? = null,
+
+    @SerialName("guardian_phone")
+    val guardianPhone: String? = null,
+
+    @SerialName("class_name")
+    val className: String? = null,
+
+    val address: String? = null,
+
+    @SerialName("is_active")
+    val isActive: Boolean = true,
+
+    @SerialName("created_at")
+    val createdAt: String? = null,
+
+    @SerialName("roll_number")
+    val rollNumber: String? = null,
+
+    val department: String? = null,
+
+    @SerialName("school_class")
+    val schoolClass: String? = null,
+
+    @SerialName("date_of_birth")
+    val dateOfBirth: String? = null,
+
+    @SerialName("admission_date")
+    val admissionDate: String? = null
 )
 
 @Composable
@@ -38,7 +73,7 @@ fun StudentsScreen(
     onBack: () -> Unit = {}
 ) {
     var searchText by remember { mutableStateOf("") }
-    var selectedStudent by remember { mutableStateOf<Student?>(null) }
+    var selectedStudent by remember { mutableStateOf<StudentRecord?>(null) }
     var showAddForm by remember { mutableStateOf(false) }
 
     var rollNumber by remember { mutableStateOf("") }
@@ -48,19 +83,42 @@ fun StudentsScreen(
     var dateOfBirth by remember { mutableStateOf("") }
     var admissionDate by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var formMessage by remember { mutableStateOf("") }
 
-    var students by remember {
-        mutableStateOf(emptyList<Student>())
+    var students by remember { mutableStateOf(emptyList<StudentRecord>()) }
+    var loading by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
+
+    suspend fun loadStudents() {
+        loading = true
+        try {
+            val records = supabase
+                .from("students")
+                .select()
+                .decodeList<StudentRecord>()
+
+            students = records.filter {
+                it.department == department &&
+                it.className == className
+            }
+            message = ""
+        } catch (e: Exception) {
+            message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(department, className) {
+        loadStudents()
     }
 
     val filteredStudents = students.filter {
-        it.className == className &&
-        (
-            searchText.isBlank() ||
-            it.rollNumber.contains(searchText.trim(), ignoreCase = true) ||
-            it.name.contains(searchText.trim(), ignoreCase = true)
-        )
+        searchText.isBlank() ||
+        it.rollNumber.orEmpty().contains(searchText.trim(), ignoreCase = true) ||
+        it.fullName.contains(searchText.trim(), ignoreCase = true)
     }
 
     Surface(
@@ -118,7 +176,7 @@ fun StudentsScreen(
                     dateOfBirth = ""
                     admissionDate = ""
                     phone = ""
-                    formMessage = ""
+                    message = ""
                     showAddForm = true
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -149,7 +207,18 @@ fun StudentsScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(Modifier.height(8.dp))
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(16.dp),
+                    color = StudentGreen
+                )
+            }
+
+            if (message.isNotEmpty() && !showAddForm) {
+                Text(message, color = Color.Red)
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f)
@@ -171,18 +240,18 @@ fun StudentsScreen(
                             modifier = Modifier.padding(16.dp)
                         ) {
                             Text(
-                                "رول نمبر: ${student.rollNumber}",
+                                "رول نمبر: ${student.rollNumber.orEmpty()}",
                                 color = StudentGreen,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                student.name,
+                                student.fullName,
                                 fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("والد: ${student.fatherName}")
-                            Text("مدرسہ جماعت: ${student.className}")
-                            Text("اسکول کلاس: ${student.schoolClass}")
+                            Text("والد: ${student.guardianName.orEmpty()}")
+                            Text("مدرسہ جماعت: ${student.className.orEmpty()}")
+                            Text("اسکول کلاس: ${student.schoolClass.orEmpty()}")
                         }
                     }
                 }
@@ -192,19 +261,23 @@ fun StudentsScreen(
 
     if (showAddForm) {
         AlertDialog(
-            onDismissRequest = { showAddForm = false },
+            onDismissRequest = {
+                if (!saving) showAddForm = false
+            },
             title = {
                 Text("نیا طالب علم شامل کریں")
             },
             text = {
                 Column(
-                    modifier = Modifier.heightIn(max = 480.dp)
+                    modifier = Modifier
+                        .heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
                     OutlinedTextField(
                         value = rollNumber,
                         onValueChange = {
                             rollNumber = it
-                            formMessage = ""
+                            message = ""
                         },
                         label = { Text("رول نمبر") },
                         singleLine = true,
@@ -258,16 +331,14 @@ fun StudentsScreen(
                         )
                     )
 
-                    if (formMessage.isNotEmpty()) {
-                        Text(
-                            formMessage,
-                            color = Color.Red
-                        )
+                    if (message.isNotEmpty()) {
+                        Text(message, color = Color.Red)
                     }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !saving,
                     onClick = {
                         when {
                             rollNumber.isBlank() ||
@@ -276,37 +347,71 @@ fun StudentsScreen(
                             schoolClass.isBlank() ||
                             dateOfBirth.isBlank() ||
                             admissionDate.isBlank() -> {
-                                formMessage = "تمام ضروری معلومات درج کریں"
+                                message = "تمام ضروری معلومات درج کریں"
+                            }
+
+                            !dateOfBirth.matches(
+                                Regex("\\d{2}-\\d{2}-\\d{4}")
+                            ) ||
+                            !admissionDate.matches(
+                                Regex("\\d{2}-\\d{2}-\\d{4}")
+                            ) -> {
+                                message = "تاریخ DD-MM-YYYY کی صورت میں لکھیں"
                             }
 
                             students.any {
-                                it.className == className &&
                                 it.rollNumber == rollNumber.trim()
                             } -> {
-                                formMessage = "یہ رول نمبر پہلے سے موجود ہے"
+                                message = "یہ رول نمبر اس جماعت میں پہلے سے موجود ہے"
                             }
 
                             else -> {
-                                students = students + Student(
-                                    rollNumber.trim(),
-                                    studentName.trim(),
-                                    fatherName.trim(),
-                                    className,
-                                    schoolClass.trim(),
-                                    dateOfBirth.trim(),
-                                    admissionDate.trim(),
-                                    phone.trim()
-                                )
-                                showAddForm = false
+                                scope.launch {
+                                    saving = true
+                                    message = ""
+
+                                    try {
+                                        val dob = dateOfBirth.split("-")
+                                            .let { "${it[2]}-${it[1]}-${it[0]}" }
+
+                                        val admission = admissionDate.split("-")
+                                            .let { "${it[2]}-${it[1]}-${it[0]}" }
+
+                                        supabase.from("students").insert(
+                                            StudentRecord(
+                                                fullName = studentName.trim(),
+                                                guardianName = fatherName.trim(),
+                                                guardianPhone = phone.trim(),
+                                                className = className,
+                                                department = department,
+                                                rollNumber = rollNumber.trim(),
+                                                schoolClass = schoolClass.trim(),
+                                                dateOfBirth = dob,
+                                                admissionDate = admission
+                                            )
+                                        )
+
+                                        loadStudents()
+                                        showAddForm = false
+                                    } catch (e: Exception) {
+                                        message = "محفوظ نہیں ہو سکا: ${e.message}"
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
                             }
                         }
                     }
                 ) {
-                    Text("محفوظ کریں", color = StudentGreen)
+                    Text(
+                        if (saving) "محفوظ ہو رہا ہے..." else "محفوظ کریں",
+                        color = StudentGreen
+                    )
                 }
             },
             dismissButton = {
                 TextButton(
+                    enabled = !saving,
                     onClick = { showAddForm = false }
                 ) {
                     Text("منسوخ")
@@ -321,14 +426,15 @@ fun StudentsScreen(
             title = { Text("طالب علم کی مکمل معلومات") },
             text = {
                 Column {
-                    Text("رول نمبر: ${student.rollNumber}")
-                    Text("نام: ${student.name}")
-                    Text("والد کا نام: ${student.fatherName}")
-                    Text("مدرسہ جماعت: ${student.className}")
-                    Text("اسکول کلاس: ${student.schoolClass}")
-                    Text("تاریخِ پیدائش: ${student.dateOfBirth}")
-                    Text("تاریخِ داخلہ: ${student.admissionDate}")
-                    Text("رابطہ نمبر: ${student.phone}")
+                    Text("رول نمبر: ${student.rollNumber.orEmpty()}")
+                    Text("نام: ${student.fullName}")
+                    Text("والد کا نام: ${student.guardianName.orEmpty()}")
+                    Text("شعبہ: ${student.department.orEmpty()}")
+                    Text("مدرسہ جماعت: ${student.className.orEmpty()}")
+                    Text("اسکول کلاس: ${student.schoolClass.orEmpty()}")
+                    Text("تاریخِ پیدائش: ${student.dateOfBirth.orEmpty()}")
+                    Text("تاریخِ داخلہ: ${student.admissionDate.orEmpty()}")
+                    Text("رابطہ نمبر: ${student.guardianPhone.orEmpty()}")
                 }
             },
             confirmButton = {
