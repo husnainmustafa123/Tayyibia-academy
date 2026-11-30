@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import kotlinx.coroutines.launch
 
 private val Green = Color(0xFF00543F)
 private val Gold = Color(0xFFD4AF37)
@@ -44,6 +47,12 @@ fun TayyibiaApp() {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+
+    var selectedDepartment by remember { mutableStateOf("") }
+    var selectedClass by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
@@ -53,7 +62,6 @@ fun TayyibiaApp() {
             color = Cream
         ) {
             when (currentScreen) {
-
                 "login" -> {
                     LoginScreen(
                         email = email,
@@ -61,23 +69,50 @@ fun TayyibiaApp() {
                         password = password,
                         onPasswordChange = { password = it },
                         message = message,
+                        loading = loading,
                         onLogin = {
-                            message = "لاگ اِن کی تصدیق کا نظام ابھی منسلک کرنا باقی ہے"
+                            if (email.isBlank() || password.isBlank()) {
+                                message = "ای میل اور پاس ورڈ درج کریں"
+                            } else {
+                                scope.launch {
+                                    loading = true
+                                    message = ""
+                                    try {
+                                        supabase.auth.signInWith(Email) {
+                                            this.email = email
+                                            this.password = password
+                                        }
+                                        currentScreen = "dashboard"
+                                    } catch (e: Exception) {
+                                        message = e.message ?: "لاگ اِن نہیں ہو سکا"
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            }
                         }
                     )
                 }
 
                 "dashboard" -> {
                     DashboardScreen(
-                        onStudents = { currentScreen = "departments" },
-                        onBack = { currentScreen = "login" }
+                        onStudents = {
+                            currentScreen = "departments"
+                        },
+                        onBack = {
+                            currentScreen = "login"
+                        }
                     )
                 }
 
                 "departments" -> {
                     DepartmentsScreen(
-                        onBack = { currentScreen = "dashboard" },
+                        onBack = {
+                            currentScreen = "dashboard"
+                        },
                         onClassSelected = { department, className ->
+                            selectedDepartment = department
+                            selectedClass = className
                             currentScreen = "students"
                         }
                     )
@@ -85,7 +120,11 @@ fun TayyibiaApp() {
 
                 "students" -> {
                     StudentsScreen(
-                        onBack = { currentScreen = "departments" }
+                        department = selectedDepartment,
+                        className = selectedClass,
+                        onBack = {
+                            currentScreen = "departments"
+                        }
                     )
                 }
             }
@@ -100,6 +139,7 @@ fun LoginScreen(
     password: String,
     onPasswordChange: (String) -> Unit,
     message: String,
+    loading: Boolean,
     onLogin: () -> Unit
 ) {
     Column(
@@ -175,6 +215,7 @@ fun LoginScreen(
 
         Button(
             onClick = onLogin,
+            enabled = !loading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(55.dp),
@@ -182,7 +223,10 @@ fun LoginScreen(
                 containerColor = Green
             )
         ) {
-            Text("لاگ اِن کریں", fontSize = 19.sp)
+            Text(
+                if (loading) "انتظار کریں..." else "لاگ اِن کریں",
+                fontSize = 19.sp
+            )
         }
 
         if (message.isNotEmpty()) {
