@@ -35,10 +35,10 @@ data class StudentRecord(
     @SerialName("full_name")
     val fullName: String,
 
-    @SerialName("guardian_name")
+    @SerialName("father_name")
     val guardianName: String? = null,
 
-    @SerialName("guardian_phone")
+    @SerialName("phone")
     val guardianPhone: String? = null,
 
     @SerialName("class_name")
