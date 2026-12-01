@@ -16,9 +16,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import io.github.jan.supabase.postgrest.from
 
 private val DeptGreen = Color(0xFF00543F)
 private val DeptCream = Color(0xFFFFF8E7)
+
+@Serializable
+data class AcademyClass(
+    val department: String,
+    @SerialName("class_name")
+    val className: String
+)
 
 @Composable
 fun DepartmentsScreen(
@@ -33,20 +44,7 @@ fun DepartmentsScreen(
     )
 
     val classes = remember {
-        mutableStateMapOf(
-            "شعبہ حفظ" to (1..6).map { "جماعت حفظ $it" },
-            "شعبہ ناظرہ" to (1..4).map { "جماعت ناظرہ $it" },
-            "شعبہ درس نظامی" to listOf(
-                "عامہ اول",
-                "عامہ دوم",
-                "خاصہ اول",
-                "خاصہ دوم",
-                "عالیہ اول",
-                "عالیہ دوم",
-                "عالمیہ اول",
-                "عالمیہ دوم"
-            )
-        )
+        mutableStateMapOf<String, List<String>>()
     }
 
     var selectedDepartment by remember {
@@ -56,6 +54,42 @@ fun DepartmentsScreen(
     var searchText by remember { mutableStateOf("") }
     var newClassName by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
+
+    fun loadClasses() {
+        scope.launch {
+            loading = true
+            message = ""
+
+            try {
+                val records = supabase
+                    .from("academy_classes")
+                    .select()
+                    .decodeList<AcademyClass>()
+
+                classes.clear()
+
+                departments.forEach { department ->
+                    classes[department] = records
+                        .filter { it.department == department }
+                        .map { it.className }
+                        .distinct()
+                }
+            } catch (e: Exception) {
+                message = "جماعتیں حاصل نہیں ہوئیں: ${e.message}"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadClasses()
+    }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
@@ -78,6 +112,7 @@ fun DepartmentsScreen(
                         onClick = {
                             if (selectedDepartment != null) {
                                 selectedDepartment = null
+                                message = ""
                             } else {
                                 onBack()
                             }
@@ -151,6 +186,7 @@ fun DepartmentsScreen(
                             subtitle = "${classes[department]?.size ?: 0} جماعتیں",
                             onClick = {
                                 selectedDepartment = department
+                                message = ""
                             }
                         )
 
@@ -169,8 +205,10 @@ fun DepartmentsScreen(
                     Button(
                         onClick = {
                             newClassName = ""
+                            message = ""
                             showAddDialog = true
                         },
+                        enabled = !saving,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(55.dp),
@@ -196,6 +234,15 @@ fun DepartmentsScreen(
 
                     Spacer(Modifier.height(14.dp))
 
+                    if (loading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(
+                                Alignment.CenterHorizontally
+                            ),
+                            color = DeptGreen
+                        )
+                    }
+
                     classes[selectedDepartment]?.forEach { className ->
                         DepartmentCard(
                             title = className,
@@ -210,6 +257,14 @@ fun DepartmentsScreen(
 
                         Spacer(Modifier.height(13.dp))
                     }
+                }
+
+                if (message.isNotEmpty()) {
+                    Text(
+                        message,
+                        color = Color.Red,
+                        modifier = Modifier.padding(vertical = 10.dp)
+                    )
                 }
 
                 Spacer(Modifier.height(25.dp))
@@ -228,45 +283,94 @@ fun DepartmentsScreen(
     if (showAddDialog && selectedDepartment != null) {
         AlertDialog(
             onDismissRequest = {
-                showAddDialog = false
+                if (!saving) showAddDialog = false
             },
             title = {
                 Text("نئی جماعت بنائیں")
             },
             text = {
-                OutlinedTextField(
-                    value = newClassName,
-                    onValueChange = {
-                        newClassName = it
-                    },
-                    label = {
-                        Text("جماعت کا نام لکھیں")
-                    },
-                    singleLine = true
-                )
+                Column {
+                    OutlinedTextField(
+                        value = newClassName,
+                        onValueChange = {
+                            newClassName = it
+                            message = ""
+                        },
+                        label = {
+                            Text("جماعت کا نام لکھیں")
+                        },
+                        singleLine = true
+                    )
+
+                    if (message.isNotEmpty()) {
+                        Text(
+                            message,
+                            color = Color.Red
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !saving,
                     onClick = {
                         val name = newClassName.trim()
                         val department = selectedDepartment
 
-                        if (name.isNotEmpty() && department != null) {
-                            val oldList = classes[department] ?: emptyList()
-
-                            if (!oldList.contains(name)) {
-                                classes[department] = oldList + name
+                        when {
+                            name.isEmpty() -> {
+                                message = "جماعت کا نام لکھیں"
                             }
 
-                            showAddDialog = false
+                            department == null -> {
+                                message = "شعبہ منتخب نہیں ہے"
+                            }
+
+                            classes[department]
+                                ?.contains(name) == true -> {
+                                message = "یہ جماعت پہلے سے موجود ہے"
+                            }
+
+                            else -> {
+                                scope.launch {
+                                    saving = true
+                                    message = ""
+
+                                    try {
+                                        supabase
+                                            .from("academy_classes")
+                                            .insert(
+                                                AcademyClass(
+                                                    department = department,
+                                                    className = name
+                                                )
+                                            )
+
+                                        classes[department] =
+                                            (classes[department] ?: emptyList()) + name
+
+                                        showAddDialog = false
+                                        message = ""
+                                    } catch (e: Exception) {
+                                        message =
+                                            "جماعت محفوظ نہیں ہوئی: ${e.message}"
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            }
                         }
                     }
                 ) {
-                    Text("محفوظ کریں", color = DeptGreen)
+                    Text(
+                        if (saving) "محفوظ ہو رہا ہے..." else "محفوظ کریں",
+                        color = DeptGreen
+                    )
                 }
             },
             dismissButton = {
                 TextButton(
+                    enabled = !saving,
                     onClick = {
                         showAddDialog = false
                     }
