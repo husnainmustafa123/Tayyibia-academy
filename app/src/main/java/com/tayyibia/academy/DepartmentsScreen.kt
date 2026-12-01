@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,8 +54,8 @@ fun DepartmentsScreen(
     }
 
     var searchText by remember { mutableStateOf("") }
-    var showAddDialog by remember { mutableStateOf(false) }
     var newClassName by remember { mutableStateOf("") }
+    var showAddDialog by remember { mutableStateOf(false) }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
@@ -116,8 +115,9 @@ fun DepartmentsScreen(
                         label = {
                             Text("نام یا رول نمبر لکھیں")
                         },
-                        singleLine = true,
-                        
+                        singleLine = true
+                    )
+
                     Spacer(Modifier.height(10.dp))
 
                     Button(
@@ -249,14 +249,13 @@ fun DepartmentsScreen(
                 TextButton(
                     onClick = {
                         val name = newClassName.trim()
+                        val department = selectedDepartment
 
-                        if (name.isNotEmpty()) {
-                            val oldList =
-                                classes[selectedDepartment!!] ?: emptyList()
+                        if (name.isNotEmpty() && department != null) {
+                            val oldList = classes[department] ?: emptyList()
 
                             if (!oldList.contains(name)) {
-                                classes[selectedDepartment!!] =
-                                    oldList + name
+                                classes[department] = oldList + name
                             }
 
                             showAddDialog = false
