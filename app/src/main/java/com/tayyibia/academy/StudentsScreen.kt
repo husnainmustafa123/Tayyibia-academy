@@ -1,6 +1,8 @@
-
 package com.tayyibia.academy
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,16 +16,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
+import coil.compose.AsyncImage
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.filter.eq
+import io.github.jan.supabase.storage.storage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import io.github.jan.supabase.postgrest.from
 
 private val StudentGreen = Color(0xFF00543F)
 private val StudentCream = Color(0xFFFFF8E7)
@@ -64,7 +70,10 @@ data class StudentRecord(
     val dateOfBirth: String? = null,
 
     @SerialName("admission_date")
-    val admissionDate: String? = null
+    val admissionDate: String? = null,
+
+    @SerialName("image_url")
+    val imageUrl: String? = null
 )
 
 private fun normalizeStudentText(value: String?): String {
@@ -81,11 +90,22 @@ fun StudentsScreen(
     className: String = "درجہ اول",
     onBack: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var students by remember {
+        mutableStateOf(emptyList<StudentRecord>())
+    }
+
     var searchText by remember { mutableStateOf("") }
     var selectedStudent by remember {
         mutableStateOf<StudentRecord?>(null)
     }
-    var showAddForm by remember { mutableStateOf(false) }
+
+    var showForm by remember { mutableStateOf(false) }
+    var editingStudent by remember {
+        mutableStateOf<StudentRecord?>(null)
+    }
 
     var rollNumber by remember { mutableStateOf("") }
     var studentName by remember { mutableStateOf("") }
@@ -95,15 +115,23 @@ fun StudentsScreen(
     var admissionDate by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
 
-    var students by remember {
-        mutableStateOf(emptyList<StudentRecord>())
+    var selectedImage by remember {
+        mutableStateOf<Uri?>(null)
+    }
+
+    var oldImageUrl by remember {
+        mutableStateOf<String?>(null)
     }
 
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        selectedImage = uri
+    }
 
     fun loadStudents() {
         scope.launch {
@@ -111,30 +139,170 @@ fun StudentsScreen(
             message = ""
 
             try {
-                // پہلے تمام طلبہ حاصل کریں
                 val allRecords = supabase
                     .from("students")
                     .select()
                     .decodeList<StudentRecord>()
 
-                // پھر منتخب شعبے اور جماعت کے مطابق فلٹر کریں
-                val selectedDepartment =
-                    normalizeStudentText(department)
-
-                val selectedClass =
-                    normalizeStudentText(className)
-
                 students = allRecords.filter { student ->
                     normalizeStudentText(student.department) ==
-                        selectedDepartment &&
+                        normalizeStudentText(department) &&
                     normalizeStudentText(student.className) ==
-                        selectedClass
+                        normalizeStudentText(className)
                 }
-
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہوا: ${e.message}"
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    fun openNewForm() {
+        editingStudent = null
+        rollNumber = ""
+        studentName = ""
+        fatherName = ""
+        schoolClass = ""
+        dateOfBirth = ""
+        admissionDate = ""
+        phone = ""
+        selectedImage = null
+        oldImageUrl = null
+        message = ""
+        showForm = true
+    }
+
+    fun openEditForm(student: StudentRecord) {
+        editingStudent = student
+        rollNumber = student.rollNumber.orEmpty()
+        studentName = student.fullName
+        fatherName = student.guardianName.orEmpty()
+        schoolClass = student.schoolClass.orEmpty()
+        dateOfBirth = student.dateOfBirth.orEmpty()
+        admissionDate = student.admissionDate.orEmpty()
+        phone = student.guardianPhone.orEmpty()
+        oldImageUrl = student.imageUrl
+        selectedImage = null
+        message = ""
+        selectedStudent = null
+        showForm = true
+    }
+
+    fun saveStudent() {
+        if (
+            rollNumber.isBlank() ||
+            studentName.isBlank() ||
+            fatherName.isBlank() ||
+            schoolClass.isBlank() ||
+            dateOfBirth.isBlank() ||
+            admissionDate.isBlank()
+        ) {
+            message = "تمام ضروری معلومات درج کریں"
+            return
+        }
+
+        val datePattern = Regex("\\d{2}-\\d{2}-\\d{4}")
+
+        if (
+            !dateOfBirth.matches(datePattern) ||
+            !admissionDate.matches(datePattern)
+        ) {
+            message = "تاریخ DD-MM-YYYY میں لکھیں"
+            return
+        }
+
+        val duplicate = students.any {
+            it.rollNumber.orEmpty() == rollNumber.trim() &&
+                it.id != editingStudent?.id
+        }
+
+        if (duplicate) {
+            message = "یہ رول نمبر پہلے سے موجود ہے"
+            return
+        }
+
+        scope.launch {
+            saving = true
+            message = ""
+
+            try {
+                var imageUrl = oldImageUrl
+
+                if (selectedImage != null) {
+                    val bytes = context.contentResolver
+                        .openInputStream(selectedImage!!)
+                        ?.use { it.readBytes() }
+                        ?: throw Exception("تصویر نہیں پڑھی جا سکی")
+
+                    val fileName =
+                        "${System.currentTimeMillis()}_${rollNumber.trim()}.jpg"
+
+                    supabase.storage
+                        .from("student-photos")
+                        .upload(fileName, bytes) {
+                            upsert = true
+                        }
+
+                    imageUrl = supabase.storage
+                        .from("student-photos")
+                        .publicUrl(fileName)
+                }
+
+                val dobParts = dateOfBirth.split("-")
+                val admissionParts = admissionDate.split("-")
+
+                val dob =
+                    "${dobParts[2]}-${dobParts[1]}-${dobParts[0]}"
+
+                val admission =
+                    "${admissionParts[2]}-${admissionParts[1]}-${admissionParts[0]}"
+
+                val record = StudentRecord(
+                    id = editingStudent?.id,
+                    fullName = studentName.trim(),
+                    guardianName = fatherName.trim(),
+                    guardianPhone = phone.trim(),
+                    className = className,
+                    department = department,
+                    rollNumber = rollNumber.trim(),
+                    schoolClass = schoolClass.trim(),
+                    dateOfBirth = dob,
+                    admissionDate = admission,
+                    imageUrl = imageUrl
+                )
+
+                if (editingStudent == null) {
+                    supabase.from("students").insert(record)
+                } else {
+                    val studentId = editingStudent?.id
+                        ?: throw Exception("طالب علم کی شناخت نہیں ملی")
+
+                    supabase.from("students").update({
+                        set("full_name", record.fullName)
+                        set("father_name", record.guardianName)
+                        set("phone", record.guardianPhone)
+                        set("roll_number", record.rollNumber)
+                        set("class_name", record.className)
+                        set("department", record.department)
+                        set("school_class", record.schoolClass)
+                        set("date_of_birth", record.dateOfBirth)
+                        set("admission_date", record.admissionDate)
+                        set("image_url", record.imageUrl)
+                    }) {
+                        filter {
+                            eq("id", studentId)
+                        }
+                    }
+                }
+
+                showForm = false
+                selectedImage = null
+                loadStudents()
+            } catch (e: Exception) {
+                message = "محفوظ نہیں ہوا: ${e.message}"
+            } finally {
+                saving = false
             }
         }
     }
@@ -145,14 +313,14 @@ fun StudentsScreen(
 
     val filteredStudents = students.filter { student ->
         searchText.isBlank() ||
-        student.rollNumber.orEmpty().contains(
-            searchText.trim(),
-            ignoreCase = true
-        ) ||
-        student.fullName.contains(
-            searchText.trim(),
-            ignoreCase = true
-        )
+            student.rollNumber.orEmpty().contains(
+                searchText.trim(),
+                ignoreCase = true
+            ) ||
+            student.fullName.contains(
+                searchText.trim(),
+                ignoreCase = true
+            )
     }
 
     CompositionLocalProvider(
@@ -203,26 +371,13 @@ fun StudentsScreen(
                 Spacer(Modifier.height(16.dp))
 
                 Button(
-                    onClick = {
-                        rollNumber = ""
-                        studentName = ""
-                        fatherName = ""
-                        schoolClass = ""
-                        dateOfBirth = ""
-                        admissionDate = ""
-                        phone = ""
-                        message = ""
-                        showAddForm = true
-                    },
+                    onClick = { openNewForm() },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = StudentGreen
                     )
                 ) {
-                    Text(
-                        "+ نیا طالب علم شامل کریں",
-                        fontSize = 18.sp
-                    )
+                    Text("+ نیا طالب علم شامل کریں", fontSize = 18.sp)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -254,21 +409,8 @@ fun StudentsScreen(
                     )
                 }
 
-                if (message.isNotEmpty()) {
-                    Text(
-                        message,
-                        color = Color.Red
-                    )
-                }
-
-                if (!loading && filteredStudents.isEmpty() &&
-                    message.isEmpty()
-                ) {
-                    Text(
-                        "اس جماعت میں ابھی کوئی طالب علم موجود نہیں",
-                        modifier = Modifier.padding(16.dp),
-                        color = StudentGreen
-                    )
+                if (message.isNotEmpty() && !showForm) {
+                    Text(message, color = Color.Red)
                 }
 
                 LazyColumn(
@@ -287,32 +429,45 @@ fun StudentsScreen(
                             ),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp)
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    "رول نمبر: ${student.rollNumber.orEmpty()}",
-                                    color = StudentGreen,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                if (!student.imageUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = student.imageUrl,
+                                        contentDescription = "طالب علم کی تصویر",
+                                        modifier = Modifier.size(65.dp)
+                                    )
+                                }
 
-                                Text(
-                                    student.fullName,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Spacer(Modifier.width(12.dp))
 
-                                Text(
-                                    "والد: ${student.guardianName.orEmpty()}"
-                                )
+                                Column {
+                                    Text(
+                                        "رول نمبر: ${student.rollNumber.orEmpty()}",
+                                        color = StudentGreen,
+                                        fontWeight = FontWeight.Bold
+                                    )
 
-                                Text(
-                                    "مدرسہ جماعت: ${student.className.orEmpty()}"
-                                )
+                                    Text(
+                                        student.fullName,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
 
-                                Text(
-                                    "اسکول کلاس: ${student.schoolClass.orEmpty()}"
-                                )
+                                    Text(
+                                        "والد: ${student.guardianName.orEmpty()}"
+                                    )
+
+                                    Text(
+                                        "مدرسہ جماعت: ${student.className.orEmpty()}"
+                                    )
+
+                                    Text(
+                                        "اسکول کلاس: ${student.schoolClass.orEmpty()}"
+                                    )
+                                }
                             }
                         }
                     }
@@ -321,13 +476,18 @@ fun StudentsScreen(
         }
     }
 
-    if (showAddForm) {
+    if (showForm) {
         AlertDialog(
             onDismissRequest = {
-                if (!saving) showAddForm = false
+                if (!saving) showForm = false
             },
             title = {
-                Text("نیا طالب علم شامل کریں")
+                Text(
+                    if (editingStudent == null)
+                        "نیا طالب علم شامل کریں"
+                    else
+                        "طالب علم کی معلومات میں ترمیم"
+                )
             },
             text = {
                 Column(
@@ -335,6 +495,33 @@ fun StudentsScreen(
                         .heightIn(max = 480.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
+                    if (selectedImage != null) {
+                        AsyncImage(
+                            model = selectedImage,
+                            contentDescription = "منتخب تصویر",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                        )
+                    } else if (!oldImageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = oldImageUrl,
+                            contentDescription = "موجودہ تصویر",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            imagePicker.launch("image/*")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("طالب علم کی تصویر منتخب کریں")
+                    }
+
                     OutlinedTextField(
                         value = rollNumber,
                         onValueChange = { rollNumber = it },
@@ -402,77 +589,7 @@ fun StudentsScreen(
             confirmButton = {
                 TextButton(
                     enabled = !saving,
-                    onClick = {
-                        when {
-                            rollNumber.isBlank() ||
-                            studentName.isBlank() ||
-                            fatherName.isBlank() ||
-                            schoolClass.isBlank() ||
-                            dateOfBirth.isBlank() ||
-                            admissionDate.isBlank() -> {
-                                message = "تمام ضروری معلومات درج کریں"
-                            }
-
-                            !dateOfBirth.matches(
-                                Regex("\\d{2}-\\d{2}-\\d{4}")
-                            ) ||
-                            !admissionDate.matches(
-                                Regex("\\d{2}-\\d{2}-\\d{4}")
-                            ) -> {
-                                message = "تاریخ DD-MM-YYYY میں لکھیں"
-                            }
-
-                            students.any {
-                                it.rollNumber.orEmpty() ==
-                                    rollNumber.trim()
-                            } -> {
-                                message = "یہ رول نمبر پہلے سے موجود ہے"
-                            }
-
-                            else -> {
-                                scope.launch {
-                                    saving = true
-                                    message = ""
-
-                                    try {
-                                        val dobParts =
-                                            dateOfBirth.split("-")
-                                        val admissionParts =
-                                            admissionDate.split("-")
-
-                                        val dob =
-                                            "${dobParts[2]}-${dobParts[1]}-${dobParts[0]}"
-
-                                        val admission =
-                                            "${admissionParts[2]}-${admissionParts[1]}-${admissionParts[0]}"
-
-                                        supabase.from("students").insert(
-                                            StudentRecord(
-                                                fullName = studentName.trim(),
-                                                guardianName = fatherName.trim(),
-                                                guardianPhone = phone.trim(),
-                                                className = className,
-                                                department = department,
-                                                rollNumber = rollNumber.trim(),
-                                                schoolClass = schoolClass.trim(),
-                                                dateOfBirth = dob,
-                                                admissionDate = admission
-                                            )
-                                        )
-
-                                        showAddForm = false
-                                        loadStudents()
-
-                                    } catch (e: Exception) {
-                                        message =
-                                            "محفوظ نہیں ہوا: ${e.message}"
-                                    } finally {
-                                        saving = false
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    onClick = { saveStudent() }
                 ) {
                     Text(
                         if (saving) "محفوظ ہو رہا ہے..." else "محفوظ کریں",
@@ -483,7 +600,7 @@ fun StudentsScreen(
             dismissButton = {
                 TextButton(
                     enabled = !saving,
-                    onClick = { showAddForm = false }
+                    onClick = { showForm = false }
                 ) {
                     Text("منسوخ")
                 }
@@ -500,7 +617,21 @@ fun StudentsScreen(
                 Text("طالب علم کی مکمل معلومات")
             },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.verticalScroll(
+                        rememberScrollState()
+                    )
+                ) {
+                    if (!student.imageUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = student.imageUrl,
+                            contentDescription = "طالب علم کی تصویر",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                        )
+                    }
+
                     Text("رول نمبر: ${student.rollNumber.orEmpty()}")
                     Text("نام: ${student.fullName}")
                     Text("والد کا نام: ${student.guardianName.orEmpty()}")
@@ -513,6 +644,15 @@ fun StudentsScreen(
                 }
             },
             confirmButton = {
+                TextButton(
+                    onClick = {
+                        openEditForm(student)
+                    }
+                ) {
+                    Text("ترمیم کریں", color = StudentGreen)
+                }
+            },
+            dismissButton = {
                 TextButton(
                     onClick = { selectedStudent = null }
                 ) {
