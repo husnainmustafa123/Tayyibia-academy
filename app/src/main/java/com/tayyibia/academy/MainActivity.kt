@@ -27,23 +27,10 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 
 private val Green = Color(0xFF00543F)
 private val Gold = Color(0xFFD4AF37)
 private val Cream = Color(0xFFFFF8E7)
-
-@Serializable
-data class StudentRecord(
-    @SerialName("full_name")
-    val fullName: String = "",
-    @SerialName("roll_number")
-    val rollNumber: String? = null,
-    val department: String? = null,
-    @SerialName("class_name")
-    val className: String? = null
-)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -265,12 +252,17 @@ fun DashboardScreen(onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     fun searchAllStudents(query: String) {
-        if (query.isBlank()) return
+        if (query.isBlank()) {
+            searchMessage = "رول نمبر یا نام درج کریں"
+            showSearchResults = true
+            return
+        }
 
         scope.launch {
             searching = true
             searchMessage = ""
             searchResults = emptyList()
+            showSearchResults = true
 
             try {
                 val allStudents = supabase
@@ -292,10 +284,8 @@ fun DashboardScreen(onLogout: () -> Unit) {
                 if (searchResults.isEmpty()) {
                     searchMessage = "کوئی طالب علم نہیں ملا"
                 }
-                showSearchResults = true
             } catch (e: Exception) {
                 searchMessage = "تلاش نہیں ہو سکی: ${e.message}"
-                showSearchResults = true
             } finally {
                 searching = false
             }
@@ -310,6 +300,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
             color = Cream
         ) {
             when (selectedPage) {
+
                 "شعبہ جات" -> DepartmentsScreen(
                     onBack = {
                         selectedPage = "ڈیش بورڈ"
@@ -318,9 +309,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                         selectedDepartment = department
                         selectedClass = className
                         selectedPage = "طلبہ"
-                    },
-                    onGlobalSearch = { query ->
-                        searchAllStudents(query)
                     }
                 )
 
@@ -528,4 +516,79 @@ fun DashboardScreen(onLogout: () -> Unit) {
                             )
                         ) {
                             Column(
-            
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Text(
+                                    student.fullName,
+                                    color = Green,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
+                                Text(
+                                    "رول نمبر: ${student.rollNumber.orEmpty()}"
+                                )
+                                Text(
+                                    "شعبہ: ${student.department.orEmpty()}"
+                                )
+                                Text(
+                                    "جماعت: ${student.className.orEmpty()}"
+                                )
+                                Text(
+                                    "ریکارڈ کھولنے کے لیے یہاں دبائیں",
+                                    color = Green
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSearchResults = false
+                    }
+                ) {
+                    Text("بند کریں")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun DashboardCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp)
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                title,
+                color = Green,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                subtitle,
+                color = Color.DarkGray,
+                fontSize = 16.sp
+            )
+        }
+    }
+}
