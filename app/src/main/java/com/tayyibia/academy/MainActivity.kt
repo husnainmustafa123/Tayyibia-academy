@@ -339,6 +339,11 @@ fun DashboardScreen(onLogout: () -> Unit) {
                     }
                 )
 
+                "اساتذہ کی تعداد" -> TeachersScreen(
+    onBack = {
+        selectedPage = "ڈیش بورڈ"
+    }
+)
                 else -> {
                     Column(
                         modifier = Modifier
