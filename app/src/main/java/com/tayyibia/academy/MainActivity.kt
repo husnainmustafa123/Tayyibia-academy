@@ -64,7 +64,6 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
-
     val scope = rememberCoroutineScope()
 
     CompositionLocalProvider(
@@ -180,13 +179,11 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                     scope.launch {
                                         loading = true
                                         message = ""
-
                                         try {
                                             supabase.auth.signInWith(Email) {
                                                 this.email = email.trim()
                                                 this.password = password
                                             }
-
                                             onLoginSuccess()
                                         } catch (e: Exception) {
                                             message =
@@ -248,11 +245,9 @@ fun DashboardScreen(onLogout: () -> Unit) {
     var searchResults by remember {
         mutableStateOf(emptyList<StudentRecord>())
     }
-
     var showSearchResults by remember {
         mutableStateOf(false)
     }
-
     var searching by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("") }
 
@@ -288,10 +283,8 @@ fun DashboardScreen(onLogout: () -> Unit) {
                 }
 
                 showSearchResults = true
-
             } catch (e: Exception) {
-                searchMessage =
-                    "تلاش نہیں ہو سکی: ${e.message}"
+                searchMessage = "تلاش نہیں ہو سکی: ${e.message}"
                 showSearchResults = true
             } finally {
                 searching = false
@@ -327,6 +320,25 @@ fun DashboardScreen(onLogout: () -> Unit) {
                     className = selectedClass,
                     onBack = {
                         selectedPage = "شعبہ جات"
+                    }
+                )
+
+                "حاضری کے شعبہ جات" -> DepartmentsScreen(
+                    onBack = {
+                        selectedPage = "ڈیش بورڈ"
+                    },
+                    onClassSelected = { department, className ->
+                        selectedDepartment = department
+                        selectedClass = className
+                        selectedPage = "طلبہ کی حاضری"
+                    }
+                )
+
+                "طلبہ کی حاضری" -> AttendanceScreen(
+                    department = selectedDepartment,
+                    className = selectedClass,
+                    onBack = {
+                        selectedPage = "حاضری کے شعبہ جات"
                     }
                 )
 
@@ -398,7 +410,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
                             "آج کی حاضری",
                             "حاضری کا نظام"
                         ) {
-                            selectedPage = "طلبہ کی حاضری"
+                            selectedPage = "حاضری کے شعبہ جات"
                         }
 
                         DashboardCard(
@@ -418,7 +430,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                         )
 
                         val pages = listOf(
-                            "ڈیش بورڈ",
                             "طلبہ کا ریکارڈ",
                             "اساتذہ کا ریکارڈ",
                             "طلبہ کی حاضری",
@@ -431,12 +442,11 @@ fun DashboardScreen(onLogout: () -> Unit) {
 
                         pages.forEach { page ->
                             DashboardCard(page, "کھولیں") {
-                                selectedPage =
-                                    if (page == "طلبہ کا ریکارڈ") {
-                                        "شعبہ جات"
-                                    } else {
-                                        page
-                                    }
+                                selectedPage = when (page) {
+                                    "طلبہ کا ریکارڈ" -> "شعبہ جات"
+                                    "طلبہ کی حاضری" -> "حاضری کے شعبہ جات"
+                                    else -> page
+                                }
                             }
                         }
 
@@ -478,10 +488,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
                     }
 
                     if (searchMessage.isNotEmpty()) {
-                        Text(
-                            searchMessage,
-                            color = Color.Red
-                        )
+                        Text(searchMessage, color = Color.Red)
                     }
 
                     searchResults.forEach { student ->
@@ -492,10 +499,8 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                 .clickable {
                                     selectedDepartment =
                                         student.department.orEmpty()
-
                                     selectedClass =
                                         student.className.orEmpty()
-
                                     selectedPage = "طلبہ"
                                     showSearchResults = false
                                 },
@@ -512,76 +517,17 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
                                 )
-
                                 Text(
                                     "رول نمبر: ${student.rollNumber.orEmpty()}"
                                 )
-
                                 Text(
                                     "شعبہ: ${student.department.orEmpty()}"
                                 )
-
                                 Text(
                                     "جماعت: ${student.className.orEmpty()}"
                                 )
-
                                 Text(
                                     "ریکارڈ کھولنے کے لیے یہاں دبائیں",
                                     color = Green
                                 )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSearchResults = false
-                    }
-                ) {
-                    Text("بند کریں", color = Green)
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun DashboardCard(
-    title: String,
-    description: String,
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color.White
-        ),
-        onClick = onClick
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-        ) {
-            Text(
-                title,
-                color = Green,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                description,
-                color = Color.DarkGray,
-                fontSize = 15.sp
-            )
-        }
-    }
-}
+                       
