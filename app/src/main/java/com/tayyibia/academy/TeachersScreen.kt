@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,9 +22,16 @@ import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 
 private val TeacherGreen = Color(0xFF00543F)
 private val TeacherCream = Color(0xFFFFF8E7)
+
+private val teacherDepartments = listOf(
+    "شعبہ حفظ",
+    "شعبہ ناظرہ",
+    "شعبہ درس نظامی"
+)
 
 @Serializable
 data class TeacherRecord(
@@ -33,7 +42,19 @@ data class TeacherRecord(
     val fatherName: String? = null,
     val phone: String? = null,
     @SerialName("is_active")
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val department: String
+)
+
+@Serializable
+data class TeacherAttendanceRecord(
+    @SerialName("teacher_id")
+    val teacherId: String,
+    @SerialName("attendance_date")
+    val attendanceDate: String,
+    val status: String,
+    @SerialName("marked_by")
+    val markedBy: String? = null
 )
 
 @Composable
@@ -46,23 +67,40 @@ fun TeachersScreen(
         mutableStateOf(emptyList<TeacherRecord>())
     }
 
-    var searchText by remember { mutableStateOf("") }
-    var showInactive by remember { mutableStateOf(false) }
-    var showForm by remember { mutableStateOf(false) }
-    var selectedTeacher by remember {
-        mutableStateOf<TeacherRecord?>(null)
+    var attendance by remember {
+        mutableStateOf(emptyMap<String, String>())
     }
-    var teacherToChange by remember {
-        mutableStateOf<TeacherRecord?>(null)
+
+    var savedIds by remember {
+        mutableStateOf(emptySet<String>())
+    }
+
+    var showAttendance by remember {
+        mutableStateOf(false)
+    }
+
+    var showForm by remember {
+        mutableStateOf(false)
     }
 
     var editingTeacher by remember {
         mutableStateOf<TeacherRecord?>(null)
     }
 
+    var selectedTeacher by remember {
+        mutableStateOf<TeacherRecord?>(null)
+    }
+
     var teacherName by remember { mutableStateOf("") }
     var fatherName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var department by remember { mutableStateOf("") }
+    var departmentMenu by remember { mutableStateOf(false) }
+
+    var searchText by remember { mutableStateOf("") }
+    var selectedDate by remember {
+        mutableStateOf(LocalDate.now().toString())
+    }
 
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -72,7 +110,6 @@ fun TeachersScreen(
         scope.launch {
             loading = true
             message = ""
-
             try {
                 teachers = supabase
                     .from("teachers")
@@ -81,111 +118,38 @@ fun TeachersScreen(
             } catch (e: Exception) {
                 message = "اساتذہ کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
             }
-
             loading = false
         }
     }
 
-    fun openNewForm() {
-        editingTeacher = null
-        teacherName = ""
-        fatherName = ""
-        phone = ""
-        message = ""
-        showForm = true
-    }
-
-    fun openEditForm(teacher: TeacherRecord) {
-        editingTeacher = teacher
-        teacherName = teacher.fullName
-        fatherName = teacher.fatherName.orEmpty()
-        phone = teacher.phone.orEmpty()
-        message = ""
-        selectedTeacher = null
-        showForm = true
-    }
-
-    fun saveTeacher() {
-        if (teacherName.isBlank()) {
-            message = "استاد کا نام درج کریں"
-            return
-        }
-
+    fun loadAttendance() {
         scope.launch {
-            saving = true
+            loading = true
             message = ""
-
             try {
-                val oldTeacher = editingTeacher
-
-                if (oldTeacher == null) {
-                    val newTeacher = TeacherRecord(
-                        fullName = teacherName.trim(),
-                        fatherName = fatherName.trim(),
-                        phone = phone.trim(),
-                        isActive = true
-                    )
-
-                    supabase.from("teachers").insert(newTeacher)
-                } else {
-                    val teacherId = oldTeacher.id
-                        ?: throw Exception("استاد کی شناخت موجود نہیں")
-
-                    supabase.from("teachers").update({
-                        set("full_name", teacherName.trim())
-                        set("father_name", fatherName.trim())
-                        set("phone", phone.trim())
-                    }) {
+                val records = supabase
+                    .from("teacher_attendance")
+                    .select {
                         filter {
-                            eq("id", teacherId)
+                            eq("attendance_date", selectedDate)
                         }
                     }
+                    .decodeList<TeacherAttendanceRecord>()
+
+                val activeIds = teachers.mapNotNull { it.id }.toSet()
+                val todayRecords = records.filter {
+                    it.teacherId in activeIds
                 }
 
-                showForm = false
-                message = "استاد کا ریکارڈ محفوظ ہو گیا"
-                loadTeachers()
+                attendance = todayRecords.associate {
+                    it.teacherId to it.status
+                }
 
+                savedIds = todayRecords.map { it.teacherId }.toSet()
             } catch (e: Exception) {
-                message = "ریکارڈ محفوظ نہیں ہوا: ${e.message}"
+                message = "حاضری کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
             }
-
-            saving = false
-        }
-    }
-
-    fun changeTeacherStatus(teacher: TeacherRecord) {
-        scope.launch {
-            saving = true
-            message = ""
-
-            try {
-                val teacherId = teacher.id
-                    ?: throw Exception("استاد کی شناخت موجود نہیں")
-
-                supabase.from("teachers").update({
-                    set("is_active", !teacher.isActive)
-                }) {
-                    filter {
-                        eq("id", teacherId)
-                    }
-                }
-
-                teacherToChange = null
-                selectedTeacher = null
-                message = if (teacher.isActive) {
-                    "استاد غیر فعال ہو گیا"
-                } else {
-                    "استاد دوبارہ فعال ہو گیا"
-                }
-
-                loadTeachers()
-
-            } catch (e: Exception) {
-                message = "تبدیلی محفوظ نہیں ہوئی: ${e.message}"
-            }
-
-            saving = false
+            loading = false
         }
     }
 
@@ -193,141 +157,333 @@ fun TeachersScreen(
         loadTeachers()
     }
 
-    val filteredTeachers = teachers.filter { teacher ->
-        teacher.isActive != showInactive &&
+    LaunchedEffect(showAttendance, selectedDate, teachers) {
+        if (showAttendance && teachers.isNotEmpty()) {
+            loadAttendance()
+        }
+    }
+
+    val filteredTeachers = teachers.filter {
+        it.isActive &&
         (
             searchText.isBlank() ||
-            teacher.fullName.contains(searchText.trim(), true) ||
-            teacher.fatherName.orEmpty().contains(searchText.trim(), true) ||
-            teacher.phone.orEmpty().contains(searchText.trim(), true)
+            it.fullName.contains(searchText.trim(), true) ||
+            it.department.contains(searchText.trim(), true)
         )
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = TeacherCream
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = TeacherCream
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
             ) {
-                TextButton(onClick = onBack) {
-                    Text("واپس", color = TeacherGreen)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        if (showAttendance) {
+                            showAttendance = false
+                            message = ""
+                        } else {
+                            onBack()
+                        }
+                    }) {
+                        Text("واپس", color = TeacherGreen)
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    Text(
+                        if (showAttendance) "اساتذہ کی حاضری"
+                        else "اساتذہ کا ریکارڈ",
+                        color = TeacherGreen,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(14.dp))
 
-                Text(
-                    "اساتذہ کا ریکارڈ",
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TeacherGreen
-                )
-            }
+                if (!showAttendance) {
+                    Button(
+                        onClick = {
+                            editingTeacher = null
+                            teacherName = ""
+                            fatherName = ""
+                            phone = ""
+                            department = ""
+                            message = ""
+                            showForm = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TeacherGreen
+                        )
+                    ) {
+                        Text("＋ نیا استاد شامل کریں")
+                    }
 
-            Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(8.dp))
 
-            Button(
-                onClick = { openNewForm() },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = TeacherGreen
-                )
-            ) {
-                Text("＋ نیا استاد شامل کریں", fontSize = 18.sp)
-            }
+                    Button(
+                        onClick = {
+                            showAttendance = true
+                            message = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TeacherGreen
+                        )
+                    ) {
+                        Text("اساتذہ کی حاضری لگائیں")
+                    }
 
-            Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = !showInactive,
-                    onClick = { showInactive = false },
-                    label = { Text("فعال اساتذہ") }
-                )
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = {
+                            Text("استاد کا نام یا شعبہ تلاش کریں")
+                        },
+                        singleLine = true
+                    )
 
-                FilterChip(
-                    selected = showInactive,
-                    onClick = { showInactive = true },
-                    label = { Text("غیر فعال اساتذہ") }
-                )
-            }
+                    Spacer(Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("استاد کا نام، والد کا نام یا نمبر تلاش کریں") },
-                singleLine = true
-            )
+                    Text(
+                        "کل اساتذہ: ${filteredTeachers.size}",
+                        color = TeacherGreen,
+                        fontWeight = FontWeight.Bold
+                    )
 
-            Spacer(Modifier.height(10.dp))
-
-            Text(
-                "کل اساتذہ: ${filteredTeachers.size}",
-                color = TeacherGreen,
-                fontWeight = FontWeight.Bold
-            )
-
-            if (message.isNotBlank()) {
-                Text(message, color = TeacherGreen)
-            }
-
-            if (loading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = TeacherGreen)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(filteredTeachers) { teacher ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 5.dp)
-                                .clickable {
-                                    selectedTeacher = teacher
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color.White
-                            )
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = TeacherGreen
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp)
-                            ) {
-                                Text(
-                                    teacher.fullName,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TeacherGreen
-                                )
+                            items(filteredTeachers) { teacher ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 5.dp)
+                                        .clickable {
+                                            selectedTeacher = teacher
+                                        },
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = Color.White
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(15.dp)
+                                    ) {
+                                        Text(
+                                            teacher.fullName,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TeacherGreen
+                                        )
+                                        Text("والد کا نام: ${teacher.fatherName.orEmpty()}")
+                                        Text("شعبہ: ${teacher.department}")
+                                        Text("رابطہ نمبر: ${teacher.phone.orEmpty()}")
 
-                                Text("والد کا نام: ${teacher.fatherName.orEmpty()}")
-                                Text("رابطہ نمبر: ${teacher.phone.orEmpty()}")
-
-                                Text(
-                                    if (teacher.isActive) "فعال استاد"
-                                    else "غیر فعال استاد",
-                                    color = TeacherGreen
-                                )
+                                        TextButton(
+                                            onClick = {
+                                                editingTeacher = teacher
+                                                teacherName = teacher.fullName
+                                                fatherName = teacher.fatherName.orEmpty()
+                                                phone = teacher.phone.orEmpty()
+                                                department = teacher.department
+                                                showForm = true
+                                            }
+                                        ) {
+                                            Text("معلومات میں ترمیم")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                } else {
+                    Text(
+                        "تاریخ: $selectedDate",
+                        color = TeacherGreen,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = selectedDate,
+                        onValueChange = { selectedDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("تاریخ (YYYY-MM-DD)") },
+                        singleLine = true
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        "ہر استاد کے سامنے حاضری منتخب کریں",
+                        color = TeacherGreen,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        "محفوظ شدہ حاضری دوبارہ تبدیل نہیں ہو سکتی۔",
+                        color = Color.Red,
+                        fontSize = 13.sp
+                    )
+
+                    if (loading) {
+                        CircularProgressIndicator(
+                            color = TeacherGreen
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(teachers.filter { it.isActive }) { teacher ->
+                                val id = teacher.id ?: ""
+
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 5.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = Color.White
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Text(
+                                            teacher.fullName,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 18.sp
+                                        )
+                                        Text("شعبہ: ${teacher.department}")
+
+                                        if (id in savedIds) {
+                                            Text(
+                                                "حاضری محفوظ ہو چکی ہے: ${attendance[id].orEmpty()}",
+                                                color = TeacherGreen,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                listOf(
+                                                    "حاضر",
+                                                    "غیر حاضر",
+                                                    "چھٹی"
+                                                ).forEach { option ->
+                                                    TextButton(
+                                                        enabled = !saving,
+                                                        onClick = {
+                                                            attendance =
+                                                                attendance + (id to option)
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            if (attendance[id] == option)
+                                                                "✓ $option"
+                                                            else option,
+                                                            color = if (attendance[id] == option)
+                                                                TeacherGreen
+                                                            else Color.DarkGray
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                saving = true
+                                message = ""
+
+                                try {
+                                    val userId = supabase.auth
+                                        .currentUserOrNull()?.id
+                                        ?: throw Exception("منتظم لاگ اِن نہیں ہے")
+
+                                    val newRecords = teachers
+                                        .filter { it.isActive }
+                                        .mapNotNull { teacher ->
+                                            val id = teacher.id ?: return@mapNotNull null
+                                            val status = attendance[id]
+                                                ?: return@mapNotNull null
+
+                                            if (id in savedIds) {
+                                                null
+                                            } else {
+                                                TeacherAttendanceRecord(
+                                                    teacherId = id,
+                                                    attendanceDate = selectedDate,
+                                                    status = status,
+                                                    markedBy = userId
+                                                )
+                                            }
+                                        }
+
+                                    if (newRecords.isEmpty()) {
+                                        message = "نئی حاضری منتخب نہیں کی گئی"
+                                    } else {
+                                        supabase
+                                            .from("teacher_attendance")
+                                            .insert(newRecords)
+
+                                        message = "حاضری کامیابی سے محفوظ ہو گئی"
+                                        loadAttendance()
+                                    }
+                                } catch (e: Exception) {
+                                    message = "حاضری محفوظ نہیں ہوئی: ${e.message}"
+                                }
+
+                                saving = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !saving && !loading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = TeacherGreen
+                        )
+                    ) {
+                        Text(
+                            if (saving) "محفوظ ہو رہا ہے..."
+                            else "حاضری محفوظ کریں"
+                        )
+                    }
+                }
+
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        message,
+                        color = TeacherGreen
+                    )
                 }
             }
         }
@@ -342,14 +498,13 @@ fun TeachersScreen(
                 Text(
                     if (editingTeacher == null)
                         "نیا استاد شامل کریں"
-                    else
-                        "استاد کی معلومات میں ترمیم"
+                    else "استاد کی معلومات میں ترمیم"
                 )
             },
             text = {
                 Column(
                     modifier = Modifier
-                        .heightIn(max = 400.dp)
+                        .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
                     OutlinedTextField(
@@ -373,6 +528,40 @@ fun TeachersScreen(
                         singleLine = true
                     )
 
+                    Spacer(Modifier.height(8.dp))
+
+                    Text("استاد کا شعبہ منتخب کریں")
+
+                    Box {
+                        OutlinedButton(
+                            onClick = { departmentMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                if (department.isBlank())
+                                    "شعبہ منتخب کریں"
+                                else department
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = departmentMenu,
+                            onDismissRequest = {
+                                departmentMenu = false
+                            }
+                        ) {
+                            teacherDepartments.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item) },
+                                    onClick = {
+                                        department = item
+                                        departmentMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     if (message.isNotBlank()) {
                         Text(message, color = Color.Red)
                     }
@@ -381,17 +570,59 @@ fun TeachersScreen(
             confirmButton = {
                 TextButton(
                     enabled = !saving,
-                    onClick = { saveTeacher() }
+                    onClick = {
+                        if (teacherName.isBlank() || department.isBlank()) {
+                            message = "استاد کا نام اور شعبہ لازمی درج کریں"
+                            return@TextButton
+                        }
+
+                        scope.launch {
+                            saving = true
+                            message = ""
+
+                            try {
+                                val oldTeacher = editingTeacher
+
+                                if (oldTeacher == null) {
+                                    supabase.from("teachers").insert(
+                                        TeacherRecord(
+                                            fullName = teacherName.trim(),
+                                            fatherName = fatherName.trim(),
+                                            phone = phone.trim(),
+                                            department = department
+                                        )
+                                    )
+                                } else {
+                                    val id = oldTeacher.id
+                                        ?: throw Exception("استاد کا شناختی نمبر موجود نہیں")
+
+                                    supabase.from("teachers").update({
+                                        set("full_name", teacherName.trim())
+                                        set("father_name", fatherName.trim())
+                                        set("phone", phone.trim())
+                                        set("department", department)
+                                    }) {
+                                        filter {
+                                            eq("id", id)
+                                        }
+                                    }
+                                }
+
+                                showForm = false
+                                loadTeachers()
+                            } catch (e: Exception) {
+                                message = "ریکارڈ محفوظ نہیں ہوا: ${e.message}"
+                            }
+
+                            saving = false
+                        }
+                    }
                 ) {
-                    Text(
-                        if (saving) "محفوظ ہو رہا ہے..." else "محفوظ کریں",
-                        color = TeacherGreen
-                    )
+                    Text("محفوظ کریں", color = TeacherGreen)
                 }
             },
             dismissButton = {
                 TextButton(
-                    enabled = !saving,
                     onClick = { showForm = false }
                 ) {
                     Text("منسوخ")
@@ -402,83 +633,21 @@ fun TeachersScreen(
 
     selectedTeacher?.let { teacher ->
         AlertDialog(
-            onDismissRequest = {
-                selectedTeacher = null
-            },
-            title = {
-                Text("استاد کی مکمل معلومات")
-            },
+            onDismissRequest = { selectedTeacher = null },
+            title = { Text("استاد کی مکمل معلومات") },
             text = {
                 Column {
                     Text("نام: ${teacher.fullName}")
                     Text("والد کا نام: ${teacher.fatherName.orEmpty()}")
+                    Text("شعبہ: ${teacher.department}")
                     Text("رابطہ نمبر: ${teacher.phone.orEmpty()}")
-                    Text(
-                        if (teacher.isActive) "حیثیت: فعال"
-                        else "حیثیت: غیر فعال"
-                    )
                 }
             },
             confirmButton = {
                 TextButton(
-                    onClick = { openEditForm(teacher) }
+                    onClick = { selectedTeacher = null }
                 ) {
-                    Text("ترمیم کریں", color = TeacherGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        teacherToChange = teacher
-                        selectedTeacher = null
-                    }
-                ) {
-                    Text(
-                        if (teacher.isActive) "غیر فعال کریں"
-                        else "دوبارہ فعال کریں",
-                        color = TeacherGreen
-                    )
-                }
-            }
-        )
-    }
-
-    teacherToChange?.let { teacher ->
-        AlertDialog(
-            onDismissRequest = {
-                if (!saving) teacherToChange = null
-            },
-            title = {
-                Text(
-                    if (teacher.isActive)
-                        "استاد کو غیر فعال کریں؟"
-                    else
-                        "استاد کو دوبارہ فعال کریں؟"
-                )
-            },
-            text = {
-                Text(
-                    if (teacher.isActive)
-                        "استاد کی معلومات محفوظ رہیں گی، صرف فعال فہرست سے ہٹ جائیں گی۔"
-                    else
-                        "یہ استاد دوبارہ فعال اساتذہ کی فہرست میں شامل ہو جائے گا۔"
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !saving,
-                    onClick = {
-                        changeTeacherStatus(teacher)
-                    }
-                ) {
-                    Text("جی، تصدیق کریں", color = TeacherGreen)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { teacherToChange = null }
-                ) {
-                    Text("واپس")
+                    Text("بند کریں")
                 }
             }
         )
