@@ -397,7 +397,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
                         }
 
                         DashboardCard("اساتذہ کی تعداد", "اساتذہ کا ریکارڈ") {
-                            selectedPage ="اساتذہ کی تعداد""
+    selectedPage = "اساتذہ کی تعداد"
                         }
 
                         DashboardCard("آج کی حاضری", "حاضری کا نظام") {
