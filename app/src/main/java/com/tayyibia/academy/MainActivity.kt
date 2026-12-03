@@ -27,10 +27,23 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 private val Green = Color(0xFF00543F)
 private val Gold = Color(0xFFD4AF37)
 private val Cream = Color(0xFFFFF8E7)
+
+@Serializable
+data class StudentRecord(
+    @SerialName("full_name")
+    val fullName: String = "",
+    @SerialName("roll_number")
+    val rollNumber: String? = null,
+    val department: String? = null,
+    @SerialName("class_name")
+    val className: String? = null
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,9 +123,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
-
                         Spacer(Modifier.height(12.dp))
-
                         Text(
                             "مرکزی انتظامی نظام",
                             color = Gold,
@@ -225,7 +236,6 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                 }
 
                 Spacer(Modifier.height(24.dp))
-
                 Text(
                     "اللہ تعالیٰ ہمارے ادارے کو ترقی عطا فرمائے",
                     color = Green,
@@ -250,6 +260,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
     }
     var searching by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("") }
+    var searchText by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
 
@@ -281,7 +292,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                 if (searchResults.isEmpty()) {
                     searchMessage = "کوئی طالب علم نہیں ملا"
                 }
-
                 showSearchResults = true
             } catch (e: Exception) {
                 searchMessage = "تلاش نہیں ہو سکی: ${e.message}"
@@ -300,7 +310,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
             color = Cream
         ) {
             when (selectedPage) {
-
                 "شعبہ جات" -> DepartmentsScreen(
                     onBack = {
                         selectedPage = "ڈیش بورڈ"
@@ -370,9 +379,7 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
-
                                 Spacer(Modifier.height(10.dp))
-
                                 Text(
                                     "مرکزی انتظامی ڈیش بورڈ",
                                     color = Gold,
@@ -392,31 +399,19 @@ fun DashboardScreen(onLogout: () -> Unit) {
 
                         Spacer(Modifier.height(20.dp))
 
-                        DashboardCard(
-                            "طلبہ کی تعداد",
-                            "طلبہ کا ریکارڈ"
-                        ) {
+                        DashboardCard("طلبہ کی تعداد", "طلبہ کا ریکارڈ") {
                             selectedPage = "شعبہ جات"
                         }
 
-                        DashboardCard(
-                            "اساتذہ کی تعداد",
-                            "اساتذہ کا ریکارڈ"
-                        ) {
+                        DashboardCard("اساتذہ کی تعداد", "اساتذہ کا ریکارڈ") {
                             selectedPage = "اساتذہ کا ریکارڈ"
                         }
 
-                        DashboardCard(
-                            "آج کی حاضری",
-                            "حاضری کا نظام"
-                        ) {
+                        DashboardCard("آج کی حاضری", "حاضری کا نظام") {
                             selectedPage = "حاضری کے شعبہ جات"
                         }
 
-                        DashboardCard(
-                            "قرآن کریم",
-                            "سبق، سبقی اور منزل"
-                        ) {
+                        DashboardCard("قرآن کریم", "سبق، سبقی اور منزل") {
                             selectedPage = "سبق، سبقی اور منزل"
                         }
 
@@ -448,6 +443,30 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                     else -> page
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(20.dp))
+
+                        OutlinedTextField(
+                            value = searchText,
+                            onValueChange = { searchText = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = {
+                                Text("رول نمبر یا طالب علم کا نام تلاش کریں")
+                            },
+                            singleLine = true
+                        )
+
+                        Button(
+                            onClick = {
+                                searchAllStudents(searchText)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Green
+                            )
+                        ) {
+                            Text("تلاش کریں")
                         }
 
                         Spacer(Modifier.height(20.dp))
@@ -509,25 +528,4 @@ fun DashboardScreen(onLogout: () -> Unit) {
                             )
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp)
-                            ) {
-                                Text(
-                                    student.fullName,
-                                    color = Green,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp
-                                )
-                                Text(
-                                    "رول نمبر: ${student.rollNumber.orEmpty()}"
-                                )
-                                Text(
-                                    "شعبہ: ${student.department.orEmpty()}"
-                                )
-                                Text(
-                                    "جماعت: ${student.className.orEmpty()}"
-                                )
-                                Text(
-                                    "ریکارڈ کھولنے کے لیے یہاں دبائیں",
-                                    color = Green
-                                )
-                       
+            
