@@ -232,7 +232,9 @@ fun AttendanceScreen(
                 expanded = yearMenu,
                 onDismissRequest = { yearMenu = false }
             ) {
-                (today.year - 5..today.year + 1).forEach { year ->
+                
+(today.year..2040).forEach { year ->
+    
                     DropdownMenuItem(
                         text = { Text(year.toString()) },
                         onClick = {
