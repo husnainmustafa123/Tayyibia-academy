@@ -659,9 +659,6 @@ fun TeacherManagementMenu(
     }
 }
         }
-    }
-}
-}
 @Composable
 fun TeacherManagementMenu(
     onTeacherData: () -> Unit,
