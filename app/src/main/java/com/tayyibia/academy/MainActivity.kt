@@ -654,7 +654,15 @@ fun TeacherManagementMenu(
             ) {
                 onTeacherAttendance()
             }
-            @Composable
+            
+        }
+    }
+}
+        }
+    }
+}
+}
+@Composable
 fun TeacherManagementMenu(
     onTeacherData: () -> Unit,
     onTeacherAttendance: () -> Unit,
@@ -702,10 +710,3 @@ fun TeacherManagementMenu(
             ) {
                 onTeacherAttendance()
             }
-        }
-    }
-}
-        }
-    }
-}
-}
