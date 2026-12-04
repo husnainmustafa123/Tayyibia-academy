@@ -707,3 +707,6 @@ fun TeacherManagementMenu(
             ) {
                 onTeacherAttendance()
             }
+                    }
+    }
+}
