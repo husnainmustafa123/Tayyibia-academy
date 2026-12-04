@@ -155,18 +155,46 @@ var yearMenu by remember { mutableStateOf(false) }
     }
 
     fun loadAttendance() {
-        scope.launch {
-            loading = true
-            message = ""
-            try {
-                val records = supabase
-                    .from("teacher_attendance")
-                    .select {
-                        filter {
-                            eq("attendance_date", selectedDate)
-                        }
+    scope.launch {
+        loading = true
+        message = ""
+
+        try {
+            val records = supabase
+                .from("teacher_attendance")
+                .select {
+                    filter {
+                        eq("attendance_date", selectedDate)
                     }
-                    fun loadTeacherReport(startDate: String, endDate: String) {
+                }
+                .decodeList<TeacherAttendanceRecord>()
+
+            val activeIds = teachers.mapNotNull { it.id }.toSet()
+
+            val todayRecords = records.filter {
+                it.teacherId in activeIds
+            }
+
+            attendance = todayRecords.associate {
+                it.teacherId to it.status
+            }
+
+            savedIds = todayRecords.map {
+                it.teacherId
+            }.toSet()
+
+        } catch (e: Exception) {
+            message = "حاضری کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
+        }
+
+        loading = false
+    }
+    }
+
+    LaunchedEffect(Unit) {
+        loadTeachers()
+    }
+    fun loadTeacherReport(startDate: String, endDate: String) {
     scope.launch {
         reportLoading = true
         reportMessage = ""
@@ -191,28 +219,6 @@ var yearMenu by remember { mutableStateOf(false) }
 
         reportLoading = false
     }
-                    }
-                    .decodeList<TeacherAttendanceRecord>()
-
-                val activeIds = teachers.mapNotNull { it.id }.toSet()
-                val todayRecords = records.filter {
-                    it.teacherId in activeIds
-                }
-
-                attendance = todayRecords.associate {
-                    it.teacherId to it.status
-                }
-
-                savedIds = todayRecords.map { it.teacherId }.toSet()
-            } catch (e: Exception) {
-                message = "حاضری کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
-            }
-            loading = false
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        loadTeachers()
     }
 
     LaunchedEffect(showAttendance, selectedDate, teachers) {
@@ -276,6 +282,198 @@ var yearMenu by remember { mutableStateOf(false) }
                 Spacer(Modifier.height(14.dp))
 
                 if (!showAttendance) {
+                    Button(
+    onClick = {
+        reportMode = "monthly"
+        reportMonth = LocalDate.now().monthValue
+        reportYear = LocalDate.now().year
+
+        val month = YearMonth.of(reportYear, reportMonth)
+
+        loadTeacherReport(
+            month.atDay(1).toString(),
+            month.atEndOfMonth().toString()
+        )
+    },
+    modifier = Modifier.fillMaxWidth(),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = TeacherGreen
+    )
+) {
+    Text("ماہانہ حاضری رپورٹ")
+}
+
+Spacer(Modifier.height(8.dp))
+
+Button(
+    onClick = {
+        reportMode = "yearly"
+        reportYear = LocalDate.now().year
+
+        loadTeacherReport(
+            "$reportYear-01-01",
+            "$reportYear-12-31"
+        )
+    },
+    modifier = Modifier.fillMaxWidth(),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = TeacherGreen
+    )
+) {
+    Text("سالانہ حاضری رپورٹ")
+}
+
+Spacer(Modifier.height(8.dp))
+if (reportMode.isNotEmpty()) {
+    Spacer(Modifier.height(16.dp))
+
+    Text(
+        if (reportMode == "monthly")
+            "ماہانہ حاضری رپورٹ"
+        else
+            "سالانہ حاضری رپورٹ",
+        color = TeacherGreen,
+        fontSize = 22.sp,
+        fontWeight = FontWeight.Bold
+    )
+    if (reportMode == "monthly") {
+    Spacer(Modifier.height(10.dp))
+
+    Text("مہینہ منتخب کریں", color = TeacherGreen)
+
+    Box {
+        OutlinedButton(
+            onClick = { monthMenu = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                listOf(
+                    "جنوری", "فروری", "مارچ", "اپریل",
+                    "مئی", "جون", "جولائی", "اگست",
+                    "ستمبر", "اکتوبر", "نومبر", "دسمبر"
+                )[reportMonth - 1]
+            )
+        }
+
+        DropdownMenu(
+            expanded = monthMenu,
+            onDismissRequest = { monthMenu = false }
+        ) {
+            listOf(
+                "جنوری", "فروری", "مارچ", "اپریل",
+                "مئی", "جون", "جولائی", "اگست",
+                "ستمبر", "اکتوبر", "نومبر", "دسمبر"
+            ).forEachIndexed { index, name ->
+                DropdownMenuItem(
+                    text = { Text(name) },
+                    onClick = {
+                        reportMonth = index + 1
+                        monthMenu = false
+
+                        val month = YearMonth.of(
+                            reportYear,
+                            reportMonth
+                        )
+
+                        loadTeacherReport(
+                            month.atDay(1).toString(),
+                            month.atEndOfMonth().toString()
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+Spacer(Modifier.height(8.dp))
+
+Text("سال منتخب کریں", color = TeacherGreen)
+
+Box {
+    OutlinedButton(
+        onClick = { yearMenu = true },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(reportYear.toString())
+    }
+
+    DropdownMenu(
+        expanded = yearMenu,
+        onDismissRequest = { yearMenu = false }
+    ) {
+        (2020..LocalDate.now().year).toList().reversed().forEach { year ->
+            DropdownMenuItem(
+                text = { Text(year.toString()) },
+                onClick = {
+                    reportYear = year
+                    yearMenu = false
+
+                    if (reportMode == "monthly") {
+                        val month = YearMonth.of(
+                            reportYear,
+                            reportMonth
+                        )
+
+                        loadTeacherReport(
+                            month.atDay(1).toString(),
+                            month.atEndOfMonth().toString()
+                        )
+                    } else {
+                        loadTeacherReport(
+                            "$reportYear-01-01",
+                            "$reportYear-12-31"
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+    if (reportLoading) {
+        CircularProgressIndicator(color = TeacherGreen)
+    } else {
+        if (reportMessage.isNotEmpty()) {
+            Text(reportMessage, color = TeacherGreen)
+        }
+
+        teachers.forEach { teacher ->
+            val teacherId = teacher.id ?: ""
+
+            val records = reportRecords.filter {
+                it.teacherId == teacherId
+            }
+
+            val present = records.count { it.status == "حاضر" }
+            val absent = records.count { it.status == "غیر حاضر" }
+            val leave = records.count { it.status == "چھٹی" }
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color.White
+                )
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        teacher.fullName,
+                        color = TeacherGreen,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("شعبہ: ${teacher.department}")
+                    Text("حاضر: $present دن")
+                    Text("غیر حاضر: $absent دن")
+                    Text("چھٹی: $leave دن")
+                    Text("کل حاضری اندراج: ${records.size} دن")
+                }
+            }
+        }
+    }
+}
                     Button(
                         onClick = {
                             editingTeacher = null
