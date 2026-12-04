@@ -339,9 +339,28 @@ fun DashboardScreen(onLogout: () -> Unit) {
                     }
                 )
 
-                "اساتذہ کی تعداد" -> TeachersScreen(
+               "اساتذہ کا نظام" -> TeacherManagementMenu(
     onBack = {
         selectedPage = "ڈیش بورڈ"
+    },
+    onTeacherData = {
+        selectedPage = "اساتذہ کی تعداد"
+    },
+    onTeacherAttendance = {
+        selectedPage = "اساتذہ کی حاضری"
+    }
+)
+
+"اساتذہ کی تعداد" -> TeachersScreen(
+    onBack = {
+        selectedPage = "اساتذہ کا نظام"
+    }
+)
+
+"اساتذہ کی حاضری" -> TeachersScreen(
+    startWithAttendance = true,
+    onBack = {
+        selectedPage = "اساتذہ کا نظام"
     }
 )
                 else -> {
@@ -394,10 +413,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
 
                         DashboardCard("طلبہ کی تعداد", "طلبہ کا ریکارڈ") {
                             selectedPage = "شعبہ جات"
-                        }
-
-                        DashboardCard("اساتذہ کی تعداد", "اساتذہ کا ریکارڈ") {
-    selectedPage = "اساتذہ کی تعداد"
                         }
 
                         DashboardCard("آج کی حاضری", "حاضری کا نظام") {
@@ -591,4 +606,55 @@ fun DashboardCard(
             )
         }
     }
+    @Composable
+fun TeacherManagementMenu(
+    onTeacherData: () -> Unit,
+    onTeacherAttendance: () -> Unit,
+    onBack: () -> Unit
+) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text("واپس", color = Green)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    "اساتذہ کا نظام",
+                    color = Green,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(30.dp))
+
+            DashboardCard(
+                "اساتذہ کا ڈیٹا",
+                "اساتذہ کی فہرست اور رپورٹس"
+            ) {
+                onTeacherData()
+            }
+
+            DashboardCard(
+                "اساتذہ کی حاضری",
+                "پانچ شفٹوں کی حاضری"
+            ) {
+                onTeacherAttendance()
+            }
+        }
+    }
+}
 }
