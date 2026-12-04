@@ -404,10 +404,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                             selectedPage = "حاضری کے شعبہ جات"
                         }
 
-                        DashboardCard("قرآن کریم", "سبق، سبقی اور منزل") {
-                            selectedPage = "سبق، سبقی اور منزل"
-                        }
-
                         Spacer(Modifier.height(20.dp))
 
                         Text(
@@ -421,8 +417,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                             "طلبہ کا ریکارڈ",
                             "اساتذہ کا ریکارڈ",
                             "طلبہ کی حاضری",
-                            "اساتذہ کی حاضری",
-                            "سبق، سبقی اور منزل",
                             "امتحانات اور نتائج",
                             "رپورٹس",
                             "صارفین اور اجازتیں"
@@ -430,11 +424,12 @@ fun DashboardScreen(onLogout: () -> Unit) {
 
                         pages.forEach { page ->
                             DashboardCard(page, "کھولیں") {
-                                selectedPage = when (page) {
-                                    "طلبہ کا ریکارڈ" -> "شعبہ جات"
-                                    "طلبہ کی حاضری" -> "حاضری کے شعبہ جات"
-                                    else -> page
-                                }
+    selectedPage = when (page) {
+        "طلبہ کا ریکارڈ" -> "شعبہ جات"
+        "اساتذہ کا ریکارڈ" -> "اساتذہ کی تعداد"
+        "طلبہ کی حاضری" -> "حاضری کے شعبہ جات"
+        else -> page
+    }
                             }
                         }
 
