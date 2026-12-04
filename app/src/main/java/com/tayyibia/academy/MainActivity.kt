@@ -654,6 +654,57 @@ fun TeacherManagementMenu(
             ) {
                 onTeacherAttendance()
             }
+            @Composable
+fun TeacherManagementMenu(
+    onTeacherData: () -> Unit,
+    onTeacherAttendance: () -> Unit,
+    onBack: () -> Unit
+) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text("واپس", color = Green)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    "اساتذہ کا نظام",
+                    color = Green,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(30.dp))
+
+            DashboardCard(
+                "اساتذہ کا ڈیٹا",
+                "اساتذہ کی فہرست اور رپورٹس"
+            ) {
+                onTeacherData()
+            }
+
+            DashboardCard(
+                "اساتذہ کی حاضری",
+                "پانچ شفٹوں کی حاضری"
+            ) {
+                onTeacherAttendance()
+            }
+        }
+    }
+}
         }
     }
 }
