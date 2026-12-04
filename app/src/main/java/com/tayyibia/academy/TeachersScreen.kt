@@ -402,7 +402,7 @@ Box {
         expanded = yearMenu,
         onDismissRequest = { yearMenu = false }
     ) {
-        (2020..LocalDate.now().year).toList().reversed().forEach { year ->
+        (2020..(LocalDate.now().year + 40)).toList().reversed().forEach { year ->
             DropdownMenuItem(
                 text = { Text(year.toString()) },
                 onClick = {
