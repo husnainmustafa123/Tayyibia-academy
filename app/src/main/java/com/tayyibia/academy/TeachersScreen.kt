@@ -102,6 +102,15 @@ fun TeachersScreen(
     var selectedDate by remember {
         mutableStateOf(LocalDate.now().toString())
     }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+val datePickerState = rememberDatePickerState(
+    initialSelectedDateMillis = LocalDate.now()
+        .atStartOfDay(java.time.ZoneOffset.UTC)
+        .toInstant()
+        .toEpochMilli(),
+    yearRange = LocalDate.now().year..(LocalDate.now().year + 40)
+)
 
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -159,11 +168,16 @@ fun TeachersScreen(
     }
 
     LaunchedEffect(showAttendance, selectedDate, teachers) {
-        if (showAttendance && teachers.isNotEmpty()) {
-            loadAttendance()
-        }
+    if (
+        showAttendance &&
+        teachers.isNotEmpty() &&
+        runCatching {
+            LocalDate.parse(selectedDate)
+        }.isSuccess
+    ) {
+        loadAttendance()
     }
-
+    }
     val filteredTeachers = teachers.filter {
         it.isActive &&
         (
@@ -327,13 +341,12 @@ fun TeachersScreen(
 
                     Spacer(Modifier.height(8.dp))
 
-                    OutlinedTextField(
-                        value = selectedDate,
-                        onValueChange = { selectedDate = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("تاریخ (YYYY-MM-DD)") },
-                        singleLine = true
-                    )
+                    OutlinedButton(
+    onClick = { showDatePicker = true },
+    modifier = Modifier.fillMaxWidth()
+) {
+    Text("تاریخ منتخب کریں: $selectedDate")
+                    }
 
                     Spacer(Modifier.height(8.dp))
 
@@ -632,10 +645,14 @@ fun TeachersScreen(
         )
     }
 
-    selectedTeacher?.let { teacher ->
+        selectedTeacher?.let { teacher ->
         AlertDialog(
-            onDismissRequest = { selectedTeacher = null },
-            title = { Text("استاد کی مکمل معلومات") },
+            onDismissRequest = {
+                selectedTeacher = null
+            },
+            title = {
+                Text("استاد کی مکمل معلومات")
+            },
             text = {
                 Column {
                     Text("نام: ${teacher.fullName}")
@@ -646,11 +663,46 @@ fun TeachersScreen(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { selectedTeacher = null }
+                    onClick = {
+                        selectedTeacher = null
+                    }
                 ) {
                     Text("بند کریں")
                 }
             }
         )
+    }
+
+    if (showDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = {
+                showDatePicker = false
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            selectedDate = LocalDate
+                                .ofEpochDay(millis / 86400000L)
+                                .toString()
+                        }
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("تاریخ منتخب کریں")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDatePicker = false
+                    }
+                ) {
+                    Text("منسوخ")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
     }
 }
