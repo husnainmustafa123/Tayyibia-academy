@@ -659,6 +659,7 @@ fun TeacherManagementMenu(
     }
 }
         }
+
 @Composable
 fun TeacherManagementMenu(
     onTeacherData: () -> Unit,
@@ -681,9 +682,7 @@ fun TeacherManagementMenu(
                 TextButton(onClick = onBack) {
                     Text("واپس", color = Green)
                 }
-
                 Spacer(Modifier.weight(1f))
-
                 Text(
                     "اساتذہ کا نظام",
                     color = Green,
@@ -707,6 +706,7 @@ fun TeacherManagementMenu(
             ) {
                 onTeacherAttendance()
             }
-                    }
+        }
     }
 }
+
