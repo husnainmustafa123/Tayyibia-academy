@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import java.time.YearMonth
 
 private val TeacherGreen = Color(0xFF00543F)
 private val TeacherCream = Color(0xFFFFF8E7)
@@ -117,6 +118,25 @@ val datePickerState = rememberDatePickerState(
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var reportMode by remember { mutableStateOf("") }
+
+var reportRecords by remember {
+    mutableStateOf(emptyList<TeacherAttendanceRecord>())
+}
+
+var reportLoading by remember { mutableStateOf(false) }
+var reportMessage by remember { mutableStateOf("") }
+
+var reportMonth by remember {
+    mutableIntStateOf(LocalDate.now().monthValue)
+}
+
+var reportYear by remember {
+    mutableIntStateOf(LocalDate.now().year)
+}
+
+var monthMenu by remember { mutableStateOf(false) }
+var yearMenu by remember { mutableStateOf(false) }
 
     fun loadTeachers() {
         scope.launch {
@@ -145,6 +165,32 @@ val datePickerState = rememberDatePickerState(
                         filter {
                             eq("attendance_date", selectedDate)
                         }
+                    }
+                    fun loadTeacherReport(startDate: String, endDate: String) {
+    scope.launch {
+        reportLoading = true
+        reportMessage = ""
+
+        try {
+            reportRecords = supabase
+                .from("teacher_attendance")
+                .select {
+                    filter {
+                        gte("attendance_date", startDate)
+                        lte("attendance_date", endDate)
+                    }
+                }
+                .decodeList<TeacherAttendanceRecord>()
+
+            if (reportRecords.isEmpty()) {
+                reportMessage = "اس مدت کا کوئی حاضری ریکارڈ موجود نہیں"
+            }
+        } catch (e: Exception) {
+            reportMessage = "رپورٹ حاصل نہیں ہوئی: ${e.message}"
+        }
+
+        reportLoading = false
+    }
                     }
                     .decodeList<TeacherAttendanceRecord>()
 
