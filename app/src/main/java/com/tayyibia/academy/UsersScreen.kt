@@ -2,7 +2,6 @@
 package com.tayyibia.academy
 
 import androidx.compose.foundation.layout.*
-import io.github.jan.supabase.auth.auth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -15,7 +14,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.request.post
@@ -24,16 +27,17 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private val UsersGreen = androidx.compose.ui.graphics.Color(0xFF176B45)
+private val UsersGreen = Color(0xFF176B45)
 
 @Serializable
 data class AppUser(
@@ -68,16 +72,19 @@ fun UsersScreen(
     fun loadUsers() {
         scope.launch {
             loading = true
+
             try {
                 users = withContext(Dispatchers.IO) {
                     supabase.from("profiles")
                         .select()
                         .decodeList<AppUser>()
                 }
+
                 message = ""
             } catch (e: Exception) {
                 message = "صارفین کی فہرست حاصل نہیں ہو سکی: ${e.message}"
             }
+
             loading = false
         }
     }
@@ -107,8 +114,9 @@ fun UsersScreen(
                     put("role", selectedRole)
                 }
 
-                val responseText = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     val client = HttpClient(Android)
+
                     try {
                         val response = client.post(
                             "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/manage-users"
@@ -117,18 +125,28 @@ fun UsersScreen(
                             contentType(ContentType.Application.Json)
                             setBody(payload.toString())
                         }
-                        response.bodyAsText()
+
+                        Pair(
+                            response.status.value,
+                            response.bodyAsText()
+                        )
                     } finally {
                         client.close()
                     }
                 }
 
-                message = "درخواست کا جواب: $responseText"
-                fullName = ""
-                email = ""
-                password = ""
-                showAddDialog = false
-                loadUsers()
+                if (result.first in 200..299) {
+                    message = "صارف کا اکاؤنٹ بن گیا: ${result.second}"
+
+                    fullName = ""
+                    email = ""
+                    password = ""
+                    showAddDialog = false
+
+                    loadUsers()
+                } else {
+                    message = "اکاؤنٹ نہیں بنا۔ خرابی: ${result.second}"
+                }
 
             } catch (e: Exception) {
                 message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}"
@@ -146,6 +164,7 @@ fun UsersScreen(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -167,7 +186,10 @@ fun UsersScreen(
             Spacer(Modifier.height(16.dp))
 
             Button(
-                onClick = { showAddDialog = true },
+                onClick = {
+                    message = ""
+                    showAddDialog = true
+                },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = UsersGreen
@@ -180,10 +202,15 @@ fun UsersScreen(
 
             if (message.isNotBlank()) {
                 Text(
-                    message,
-                    color = MaterialTheme.colorScheme.error,
+                    text = message,
+                    color = if (message.startsWith("صارف کا اکاؤنٹ بن گیا")) {
+                        UsersGreen
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
                     fontSize = 13.sp
                 )
+
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -204,6 +231,7 @@ fun UsersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(users, key = { it.id }) { user ->
+
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
@@ -218,7 +246,9 @@ fun UsersScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
                                 )
+
                                 Text(user.email)
+
                                 Text(
                                     when (user.role) {
                                         "super_admin" -> "مرکزی منتظم"
@@ -226,10 +256,14 @@ fun UsersScreen(
                                         else -> "استاد"
                                     }
                                 )
+
                                 Text(
                                     if (user.isActive) "فعال" else "غیرفعال",
-                                    color = if (user.isActive) UsersGreen
-                                    else MaterialTheme.colorScheme.error
+                                    color = if (user.isActive) {
+                                        UsersGreen
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    }
                                 )
                             }
                         }
@@ -241,42 +275,57 @@ fun UsersScreen(
         if (showAddDialog) {
             AlertDialog(
                 onDismissRequest = {
-                    if (!saving) showAddDialog = false
+                    if (!saving) {
+                        showAddDialog = false
+                    }
                 },
+
                 title = {
                     Text("نیا صارف شامل کریں")
                 },
+
                 text = {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+
                         OutlinedTextField(
                             value = fullName,
                             onValueChange = { fullName = it },
                             label = { Text("مکمل نام") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
 
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text("ای میل") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
 
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text("پاس ورڈ") },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
                         )
 
                         ExposedDropdownMenuBox(
                             expanded = roleMenu,
-                            onExpandedChange = { roleMenu = !roleMenu }
+                            onExpandedChange = {
+                                roleMenu = !roleMenu
+                            }
                         ) {
+
                             OutlinedTextField(
-                                value = if (selectedRole == "admin") "منتظم" else "استاد",
+                                value = if (selectedRole == "admin") {
+                                    "منتظم"
+                                } else {
+                                    "استاد"
+                                },
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("صارف کا عہدہ") },
@@ -292,8 +341,11 @@ fun UsersScreen(
 
                             ExposedDropdownMenu(
                                 expanded = roleMenu,
-                                onDismissRequest = { roleMenu = false }
+                                onDismissRequest = {
+                                    roleMenu = false
+                                }
                             ) {
+
                                 DropdownMenuItem(
                                     text = { Text("منتظم") },
                                     onClick = {
@@ -301,6 +353,7 @@ fun UsersScreen(
                                         roleMenu = false
                                     }
                                 )
+
                                 DropdownMenuItem(
                                     text = { Text("استاد") },
                                     onClick = {
@@ -312,17 +365,27 @@ fun UsersScreen(
                         }
                     }
                 },
+
                 confirmButton = {
                     Button(
                         onClick = { createUser() },
                         enabled = !saving
                     ) {
-                        Text(if (saving) "انتظار کریں..." else "اکاؤنٹ بنائیں")
+                        Text(
+                            if (saving) {
+                                "انتظار کریں..."
+                            } else {
+                                "اکاؤنٹ بنائیں"
+                            }
+                        )
                     }
                 },
+
                 dismissButton = {
                     TextButton(
-                        onClick = { showAddDialog = false },
+                        onClick = {
+                            showAddDialog = false
+                        },
                         enabled = !saving
                     ) {
                         Text("منسوخ")
