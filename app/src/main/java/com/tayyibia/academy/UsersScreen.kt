@@ -8,13 +8,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
 
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
@@ -69,22 +68,21 @@ fun UsersScreen(
     var selectedRole by remember { mutableStateOf("teacher") }
     var roleMenu by remember { mutableStateOf(false) }
 
+    val currentUserId = supabase.auth.currentUserOrNull()?.id
+
     fun loadUsers() {
         scope.launch {
             loading = true
-
             try {
                 users = withContext(Dispatchers.IO) {
                     supabase.from("profiles")
                         .select()
                         .decodeList<AppUser>()
                 }
-
                 message = ""
             } catch (e: Exception) {
                 message = "صارفین کی فہرست حاصل نہیں ہو سکی: ${e.message}"
             }
-
             loading = false
         }
     }
@@ -116,7 +114,6 @@ fun UsersScreen(
 
                 val result = withContext(Dispatchers.IO) {
                     val client = HttpClient(Android)
-
                     try {
                         val response = client.post(
                             "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/manage-users"
@@ -125,31 +122,62 @@ fun UsersScreen(
                             contentType(ContentType.Application.Json)
                             setBody(payload.toString())
                         }
-
-                        Pair(
-                            response.status.value,
-                            response.bodyAsText()
-                        )
+                        Pair(response.status.value, response.bodyAsText())
                     } finally {
                         client.close()
                     }
                 }
 
                 if (result.first in 200..299) {
-                    message = "صارف کا اکاؤنٹ بن گیا: ${result.second}"
-
+                    message = "صارف کا اکاؤنٹ بن گیا"
                     fullName = ""
                     email = ""
                     password = ""
                     showAddDialog = false
-
                     loadUsers()
                 } else {
-                    message = "اکاؤنٹ نہیں بنا۔ خرابی: ${result.second}"
+                    message = "اکاؤنٹ نہیں بنا: ${result.second}"
                 }
 
             } catch (e: Exception) {
                 message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}"
+            }
+
+            saving = false
+        }
+    }
+
+    fun changeUserStatus(user: AppUser) {
+        if (user.role == "super_admin" || user.id == currentUserId) {
+            message = "مرکزی منتظم کا اکاؤنٹ یہاں سے تبدیل نہیں کیا جا سکتا"
+            return
+        }
+
+        scope.launch {
+            saving = true
+            message = ""
+
+            try {
+                withContext(Dispatchers.IO) {
+                    supabase.from("profiles").update({
+                        set("is_active", !user.isActive)
+                    }) {
+                        filter {
+                            eq("id", user.id)
+                        }
+                    }
+                }
+
+                message = if (user.isActive) {
+                    "صارف غیر فعال کر دیا گیا"
+                } else {
+                    "صارف فعال کر دیا گیا"
+                }
+
+                loadUsers()
+
+            } catch (e: Exception) {
+                message = "حیثیت تبدیل نہیں ہو سکی: ${e.message}"
             }
 
             saving = false
@@ -164,7 +192,6 @@ fun UsersScreen(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -191,6 +218,7 @@ fun UsersScreen(
                     showAddDialog = true
                 },
                 modifier = Modifier.fillMaxWidth(),
+                enabled = !saving,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = UsersGreen
                 )
@@ -202,15 +230,14 @@ fun UsersScreen(
 
             if (message.isNotBlank()) {
                 Text(
-                    text = message,
-                    color = if (message.startsWith("صارف کا اکاؤنٹ بن گیا")) {
-                        UsersGreen
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
+                    message,
+                    color = if (
+                        message.contains("بن گیا") ||
+                        message.contains("فعال کر دیا") ||
+                        message.contains("غیر فعال کر دیا")
+                    ) UsersGreen else MaterialTheme.colorScheme.error,
                     fontSize = 13.sp
                 )
-
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -231,7 +258,6 @@ fun UsersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(users, key = { it.id }) { user ->
-
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(
@@ -259,12 +285,31 @@ fun UsersScreen(
 
                                 Text(
                                     if (user.isActive) "فعال" else "غیرفعال",
-                                    color = if (user.isActive) {
-                                        UsersGreen
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
+                                    color = if (user.isActive) UsersGreen
+                                    else MaterialTheme.colorScheme.error
                                 )
+
+                                if (user.role != "super_admin" &&
+                                    user.id != currentUserId
+                                ) {
+                                    Spacer(Modifier.height(8.dp))
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            changeUserStatus(user)
+                                        },
+                                        enabled = !saving,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            if (user.isActive) {
+                                                "صارف کو غیر فعال کریں"
+                                            } else {
+                                                "صارف کو دوبارہ فعال کریں"
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -275,20 +320,15 @@ fun UsersScreen(
         if (showAddDialog) {
             AlertDialog(
                 onDismissRequest = {
-                    if (!saving) {
-                        showAddDialog = false
-                    }
+                    if (!saving) showAddDialog = false
                 },
-
                 title = {
                     Text("نیا صارف شامل کریں")
                 },
-
                 text = {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-
                         OutlinedTextField(
                             value = fullName,
                             onValueChange = { fullName = it },
@@ -319,7 +359,6 @@ fun UsersScreen(
                                 roleMenu = !roleMenu
                             }
                         ) {
-
                             OutlinedTextField(
                                 value = if (selectedRole == "admin") {
                                     "منتظم"
@@ -345,7 +384,6 @@ fun UsersScreen(
                                     roleMenu = false
                                 }
                             ) {
-
                                 DropdownMenuItem(
                                     text = { Text("منتظم") },
                                     onClick = {
@@ -365,27 +403,20 @@ fun UsersScreen(
                         }
                     }
                 },
-
                 confirmButton = {
                     Button(
                         onClick = { createUser() },
                         enabled = !saving
                     ) {
                         Text(
-                            if (saving) {
-                                "انتظار کریں..."
-                            } else {
-                                "اکاؤنٹ بنائیں"
-                            }
+                            if (saving) "انتظار کریں..."
+                            else "اکاؤنٹ بنائیں"
                         )
                     }
                 },
-
                 dismissButton = {
                     TextButton(
-                        onClick = {
-                            showAddDialog = false
-                        },
+                        onClick = { showAddDialog = false },
                         enabled = !saving
                     ) {
                         Text("منسوخ")
