@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +62,9 @@ fun UsersScreen(
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
+    var accessChecked by remember { mutableStateOf(false) }
+    var hasAccess by remember { mutableStateOf(false) }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -71,6 +75,8 @@ fun UsersScreen(
     val currentUserId = supabase.auth.currentUserOrNull()?.id
 
     fun loadUsers() {
+        if (!hasAccess) return
+
         scope.launch {
             loading = true
             try {
@@ -82,18 +88,60 @@ fun UsersScreen(
                 message = ""
             } catch (e: Exception) {
                 message = "صارفین کی فہرست حاصل نہیں ہو سکی: ${e.message}"
+            } finally {
+                loading = false
             }
-            loading = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        loadUsers()
+    // موجودہ صارف کا عہدہ اور اجازت چیک کریں
+    LaunchedEffect(currentUserId) {
+        accessChecked = false
+        hasAccess = false
+
+        if (currentUserId == null) {
+            message = "دوبارہ لاگ اِن کریں"
+            accessChecked = true
+            return@LaunchedEffect
+        }
+
+        try {
+            val profile = withContext(Dispatchers.IO) {
+                supabase.from("profiles")
+                    .select {
+                        filter {
+                            eq("id", currentUserId)
+                        }
+                    }
+                    .decodeList<AppUser>()
+                    .firstOrNull()
+            }
+
+            hasAccess = profile != null &&
+                profile.isActive &&
+                (profile.role == "super_admin" || profile.role == "admin")
+
+            if (hasAccess) {
+                loadUsers()
+            } else {
+                message = "آپ کو اس صفحے کی اجازت حاصل نہیں"
+            }
+        } catch (e: Exception) {
+            message = "اجازت چیک نہیں ہو سکی: ${e.message}"
+            hasAccess = false
+        } finally {
+            accessChecked = true
+        }
     }
 
     fun createUser() {
-        if (fullName.isBlank() || email.isBlank() || password.length < 6) {
-            message = "نام، ای میل اور کم از کم 6 حروف کا پاس ورڈ درج کریں"
+        if (!hasAccess) {
+            message = "آپ کو صارف بنانے کی اجازت نہیں"
+            return
+        }
+
+        if (fullName.isBlank() || email.isBlank() || password.length < 8) {
+            message = "نام، ای میل اور کم از کم 8 حروف کا پاس ورڈ درج کریں"
             return
         }
 
@@ -133,23 +181,28 @@ fun UsersScreen(
                     fullName = ""
                     email = ""
                     password = ""
+                    selectedRole = "teacher"
                     showAddDialog = false
                     loadUsers()
                 } else {
                     message = "اکاؤنٹ نہیں بنا: ${result.second}"
                 }
-
             } catch (e: Exception) {
                 message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}"
+            } finally {
+                saving = false
             }
-
-            saving = false
         }
     }
 
     fun changeUserStatus(user: AppUser) {
+        if (!hasAccess) {
+            message = "آپ کو یہ اجازت حاصل نہیں"
+            return
+        }
+
         if (user.role == "super_admin" || user.id == currentUserId) {
-            message = "مرکزی منتظم کا اکاؤنٹ یہاں سے تبدیل نہیں کیا جا سکتا"
+            message = "مرکزی منتظم یا اپنے اکاؤنٹ کی حیثیت یہاں سے تبدیل نہیں ہو سکتی"
             return
         }
 
@@ -175,139 +228,165 @@ fun UsersScreen(
                 }
 
                 loadUsers()
-
             } catch (e: Exception) {
                 message = "حیثیت تبدیل نہیں ہو سکی: ${e.message}"
+            } finally {
+                saving = false
             }
-
-            saving = false
         }
     }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+        if (!accessChecked) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
             ) {
-                TextButton(onClick = onBack) {
-                    Text("واپس", color = UsersGreen)
+                CircularProgressIndicator(color = UsersGreen)
+            }
+        } else if (!hasAccess) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    message.ifBlank { "آپ کو اس صفحے کی اجازت حاصل نہیں" },
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 18.sp
+                )
+
+                Spacer(Modifier.height(20.dp))
+
+                Button(onClick = onBack) {
+                    Text("واپس جائیں")
                 }
-
-                Spacer(Modifier.weight(1f))
-
-                Text(
-                    "صارفین اور اجازتیں",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = UsersGreen
-                )
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = {
-                    message = ""
-                    showAddDialog = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !saving,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = UsersGreen
-                )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
             ) {
-                Text("نیا صارف شامل کریں")
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            if (message.isNotBlank()) {
-                Text(
-                    message,
-                    color = if (
-                        message.contains("بن گیا") ||
-                        message.contains("فعال کر دیا") ||
-                        message.contains("غیر فعال کر دیا")
-                    ) UsersGreen else MaterialTheme.colorScheme.error,
-                    fontSize = 13.sp
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-
-            if (loading) {
-                Box(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator()
+                    TextButton(onClick = onBack) {
+                        Text("واپس", color = UsersGreen)
+                    }
+
+                    Spacer(Modifier.weight(1f))
+
+                    Text(
+                        "صارفین اور اجازتیں",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = UsersGreen
+                    )
                 }
-            } else if (users.isEmpty()) {
-                Text(
-                    "ابھی کوئی صارف موجود نہیں",
-                    modifier = Modifier.padding(12.dp)
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+
+                Spacer(Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        message = ""
+                        showAddDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !saving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = UsersGreen
+                    )
                 ) {
-                    items(users, key = { it.id }) { user ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp)
+                    Text("نیا صارف شامل کریں")
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (message.isNotBlank()) {
+                    Text(
+                        message,
+                        color = if (
+                            message.contains("بن گیا") ||
+                            message.contains("فعال کر دیا") ||
+                            message.contains("غیر فعال کر دیا")
+                        ) UsersGreen else MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                if (loading) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = UsersGreen)
+                    }
+                } else if (users.isEmpty()) {
+                    Text("ابھی کوئی صارف موجود نہیں")
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(users, key = { it.id }) { user ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
                             ) {
-                                Text(
-                                    user.fullName.ifBlank { "نام درج نہیں" },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp
-                                )
-
-                                Text(user.email)
-
-                                Text(
-                                    when (user.role) {
-                                        "super_admin" -> "مرکزی منتظم"
-                                        "admin" -> "منتظم"
-                                        else -> "استاد"
-                                    }
-                                )
-
-                                Text(
-                                    if (user.isActive) "فعال" else "غیرفعال",
-                                    color = if (user.isActive) UsersGreen
-                                    else MaterialTheme.colorScheme.error
-                                )
-
-                                if (user.role != "super_admin" &&
-                                    user.id != currentUserId
+                                Column(
+                                    modifier = Modifier.padding(14.dp)
                                 ) {
-                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        user.fullName.ifBlank { "نام درج نہیں" },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 18.sp
+                                    )
 
-                                    OutlinedButton(
-                                        onClick = {
-                                            changeUserStatus(user)
-                                        },
-                                        enabled = !saving,
-                                        modifier = Modifier.fillMaxWidth()
+                                    Text(user.email)
+
+                                    Text(
+                                        when (user.role) {
+                                            "super_admin" -> "مرکزی منتظم"
+                                            "admin" -> "منتظم"
+                                            else -> "استاد"
+                                        }
+                                    )
+
+                                    Text(
+                                        if (user.isActive) "فعال" else "غیرفعال",
+                                        color = if (user.isActive) UsersGreen
+                                        else MaterialTheme.colorScheme.error
+                                    )
+
+                                    if (
+                                        user.role != "super_admin" &&
+                                        user.id != currentUserId
                                     ) {
-                                        Text(
-                                            if (user.isActive) {
-                                                "صارف کو غیر فعال کریں"
-                                            } else {
-                                                "صارف کو دوبارہ فعال کریں"
-                                            }
-                                        )
+                                        Spacer(Modifier.height(8.dp))
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                changeUserStatus(user)
+                                            },
+                                            enabled = !saving,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                if (user.isActive) {
+                                                    "صارف کو غیر فعال کریں"
+                                                } else {
+                                                    "صارف کو دوبارہ فعال کریں"
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -317,7 +396,7 @@ fun UsersScreen(
             }
         }
 
-        if (showAddDialog) {
+        if (showAddDialog && hasAccess) {
             AlertDialog(
                 onDismissRequest = {
                     if (!saving) showAddDialog = false
@@ -348,9 +427,10 @@ fun UsersScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("پاس ورڈ") },
+                            label = { Text("پاس ورڈ، کم از کم 8 حروف") },
                             modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation()
                         )
 
                         ExposedDropdownMenuBox(
@@ -408,10 +488,7 @@ fun UsersScreen(
                         onClick = { createUser() },
                         enabled = !saving
                     ) {
-                        Text(
-                            if (saving) "انتظار کریں..."
-                            else "اکاؤنٹ بنائیں"
-                        )
+                        Text(if (saving) "انتظار کریں..." else "اکاؤنٹ بنائیں")
                     }
                 },
                 dismissButton = {
