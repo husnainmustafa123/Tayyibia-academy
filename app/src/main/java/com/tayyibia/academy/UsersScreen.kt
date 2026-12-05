@@ -2,6 +2,7 @@
 package com.tayyibia.academy
 
 import androidx.compose.foundation.layout.*
+import io.github.jan.supabase.auth.auth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
