@@ -363,6 +363,9 @@ fun DashboardScreen(onLogout: () -> Unit) {
         selectedPage = "اساتذہ کا نظام"
     }
 )
+"صارفین اور اجازتیں" -> UsersScreen(
+    onBack = { selectedPage = "ڈیش بورڈ" }
+)
                 else -> {
                     Column(
                         modifier = Modifier
