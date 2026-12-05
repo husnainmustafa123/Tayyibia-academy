@@ -27,10 +27,22 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 private val Green = Color(0xFF00543F)
 private val Gold = Color(0xFFD4AF37)
 private val Cream = Color(0xFFFFF8E7)
+
+@Serializable
+data class LoginProfile(
+    val id: String,
+    @SerialName("full_name")
+    val fullName: String,
+    val role: String,
+    @SerialName("is_active")
+    val isActive: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,21 +57,24 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TayyibiaApp() {
-    var loggedIn by remember { mutableStateOf(false) }
+    var userRole by remember { mutableStateOf<String?>(null) }
 
-    if (loggedIn) {
+    if (userRole != null) {
         DashboardScreen(
-            onLogout = { loggedIn = false }
+            role = userRole!!,
+            onLogout = { userRole = null }
         )
     } else {
         LoginScreen(
-            onLoginSuccess = { loggedIn = true }
+            onLoginSuccess = { role ->
+                userRole = role
+            }
         )
     }
 }
 
 @Composable
-fun LoginScreen(onLoginSuccess: () -> Unit) {
+fun LoginScreen(onLoginSuccess: (String) -> Unit) {
     var email by remember { mutableStateOf("bsft3001@gmail.com") }
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -133,7 +148,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            "مرکزی منتظم کا لاگ اِن",
+                            "لاگ اِن",
                             color = Green,
                             fontSize = 23.sp,
                             fontWeight = FontWeight.Bold
@@ -177,12 +192,47 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                                     scope.launch {
                                         loading = true
                                         message = ""
+
                                         try {
                                             supabase.auth.signInWith(Email) {
                                                 this.email = email.trim()
                                                 this.password = password
                                             }
-                                            onLoginSuccess()
+
+                                            val userId = supabase.auth
+                                                .currentUserOrNull()?.id
+                                                ?: throw Exception(
+                                                    "صارف کی شناخت نہیں ملی"
+                                                )
+
+                                            val profile = supabase
+                                                .from("profiles")
+                                                .select {
+                                                    filter {
+                                                        eq("id", userId)
+                                                    }
+                                                }
+                                                .decodeSingle<LoginProfile>()
+
+                                            if (!profile.isActive) {
+                                                throw Exception(
+                                                    "آپ کا اکاؤنٹ بند ہے"
+                                                )
+                                            }
+
+                                            if (profile.role !in listOf(
+                                                    "super_admin",
+                                                    "admin",
+                                                    "teacher"
+                                                )
+                                            ) {
+                                                throw Exception(
+                                                    "آپ کے اکاؤنٹ کا رول درست نہیں"
+                                                )
+                                            }
+
+                                            onLoginSuccess(profile.role)
+
                                         } catch (e: Exception) {
                                             message =
                                                 "لاگ اِن ناکام: ${e.message}"
@@ -234,7 +284,10 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
 }
 
 @Composable
-fun DashboardScreen(onLogout: () -> Unit) {
+fun DashboardScreen(
+    role: String,
+    onLogout: () -> Unit
+) {
     var selectedPage by remember { mutableStateOf("ڈیش بورڈ") }
     var selectedDepartment by remember { mutableStateOf("") }
     var selectedClass by remember { mutableStateOf("") }
@@ -250,6 +303,10 @@ fun DashboardScreen(onLogout: () -> Unit) {
     var searchText by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
+
+    val isSuperAdmin = role == "super_admin"
+    val isAdmin = role == "admin"
+    val isTeacher = role == "teacher"
 
     fun searchAllStudents(query: String) {
         if (query.isBlank()) {
@@ -339,33 +396,45 @@ fun DashboardScreen(onLogout: () -> Unit) {
                     }
                 )
 
-               "اساتذہ کا نظام" -> TeacherManagementMenu(
-    onBack = {
-        selectedPage = "ڈیش بورڈ"
-    },
-    onTeacherData = {
-        selectedPage = "اساتذہ کی تعداد"
-    },
-    onTeacherAttendance = {
-        selectedPage = "اساتذہ کی حاضری"
-    }
-)
+                "اساتذہ کا نظام" -> TeacherManagementMenu(
+                    onBack = {
+                        selectedPage = "ڈیش بورڈ"
+                    },
+                    onTeacherData = {
+                        selectedPage = "اساتذہ کی تعداد"
+                    },
+                    onTeacherAttendance = {
+                        selectedPage = "اساتذہ کی حاضری"
+                    }
+                )
 
-"اساتذہ کی تعداد" -> TeachersScreen(
-    onBack = {
-        selectedPage = "اساتذہ کا نظام"
-    }
-)
+                "اساتذہ کی تعداد" -> TeachersScreen(
+                    onBack = {
+                        selectedPage = "اساتذہ کا نظام"
+                    }
+                )
 
-"اساتذہ کی حاضری" -> TeachersScreen(
-    startWithAttendance = true,
-    onBack = {
-        selectedPage = "اساتذہ کا نظام"
-    }
-)
-"صارفین اور اجازتیں" -> UsersScreen(
-    onBack = { selectedPage = "ڈیش بورڈ" }
-)
+                "اساتذہ کی حاضری" -> TeachersScreen(
+                    startWithAttendance = true,
+                    onBack = {
+                        selectedPage = "اساتذہ کا نظام"
+                    }
+                )
+
+                "صارفین اور اجازتیں" -> {
+                    if (isSuperAdmin) {
+                        UsersScreen(
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
                 else -> {
                     Column(
                         modifier = Modifier
@@ -396,7 +465,11 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    "مرکزی انتظامی ڈیش بورڈ",
+                                    when {
+                                        isSuperAdmin -> "سپر ایڈمن ڈیش بورڈ"
+                                        isAdmin -> "ایڈمن ڈیش بورڈ"
+                                        else -> "استاد کا ڈیش بورڈ"
+                                    },
                                     color = Gold,
                                     fontSize = 18.sp
                                 )
@@ -414,68 +487,86 @@ fun DashboardScreen(onLogout: () -> Unit) {
 
                         Spacer(Modifier.height(20.dp))
 
-                        DashboardCard("طلبہ کی تعداد", "طلبہ کا ریکارڈ") {
-                            selectedPage = "شعبہ جات"
-                        }
+                        if (isTeacher) {
+                            DashboardCard(
+                                "میری جماعت کی حاضری",
+                                "اپنی تفویض شدہ جماعت کے طلبہ کی حاضری"
+                            ) {
+                                selectedPage = "حاضری کے شعبہ جات"
+                            }
 
-                        DashboardCard("آج کی حاضری", "حاضری کا نظام") {
-                            selectedPage = "حاضری کے شعبہ جات"
-                        }
+                            DashboardCard(
+                                "طلبہ کی حاضری",
+                                "اپنی جماعت کے طلبہ کا حاضری ریکارڈ"
+                            ) {
+                                selectedPage = "حاضری کے شعبہ جات"
+                            }
+                        } else {
+                            DashboardCard(
+                                "طلبہ کا ریکارڈ",
+                                "شعبہ اور جماعت کے مطابق طلبہ"
+                            ) {
+                                selectedPage = "شعبہ جات"
+                            }
 
-                        Spacer(Modifier.height(20.dp))
+                            DashboardCard(
+                                "طلبہ کی حاضری",
+                                "طلبہ کی حاضری کا نظام"
+                            ) {
+                                selectedPage = "حاضری کے شعبہ جات"
+                            }
 
-                        Text(
-                            "انتظامی شعبے",
-                            color = Green,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                            DashboardCard(
+                                "اساتذہ کا نظام",
+                                "اساتذہ کا ریکارڈ اور حاضری"
+                            ) {
+                                selectedPage = "اساتذہ کا نظام"
+                            }
 
-                        val pages = listOf(
-                            "طلبہ کا ریکارڈ",
-                            "اساتذہ کا ریکارڈ",
-                            "طلبہ کی حاضری",
-                            "امتحانات اور نتائج",
-                            "رپورٹس",
-                            "صارفین اور اجازتیں"
-                        )
-
-                        pages.forEach { page ->
-                            DashboardCard(page, "کھولیں") {
-    selectedPage = when (page) {
-        "طلبہ کا ریکارڈ" -> "شعبہ جات"
-        "اساتذہ کا ریکارڈ" -> "اساتذہ کی تعداد"
-        "طلبہ کی حاضری" -> "حاضری کے شعبہ جات"
-        else -> page
-    }
+                            if (isSuperAdmin) {
+                                DashboardCard(
+                                    "صارفین اور اجازتیں",
+                                    "اکاؤنٹس اور اختیارات کا انتظام"
+                                ) {
+                                    selectedPage = "صارفین اور اجازتیں"
+                                }
                             }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        if (!isTeacher) {
+                            Spacer(Modifier.height(20.dp))
 
-                        OutlinedTextField(
-                            value = searchText,
-                            onValueChange = { searchText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = {
-                                Text("رول نمبر یا طالب علم کا نام تلاش کریں")
-                            },
-                            singleLine = true
-                        )
-
-                        Button(
-                            onClick = {
-                                searchAllStudents(searchText)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Green
+                            Text(
+                                "طالب علم تلاش کریں",
+                                color = Green,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        ) {
-                            Text("تلاش کریں")
+
+                            OutlinedTextField(
+                                value = searchText,
+                                onValueChange = { searchText = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = {
+                                    Text("رول نمبر یا طالب علم کا نام")
+                                },
+                                singleLine = true
+                            )
+
+                            Button(
+                                onClick = {
+                                    searchAllStudents(searchText)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Green
+                                )
+                            ) {
+                                Text("تلاش کریں")
+                            }
                         }
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(24.dp))
 
                         OutlinedButton(
                             onClick = onLogout,
@@ -551,10 +642,6 @@ fun DashboardScreen(onLogout: () -> Unit) {
                                 Text(
                                     "جماعت: ${student.className.orEmpty()}"
                                 )
-                                Text(
-                                    "ریکارڈ کھولنے کے لیے یہاں دبائیں",
-                                    color = Green
-                                )
                             }
                         }
                     }
@@ -570,6 +657,34 @@ fun DashboardScreen(onLogout: () -> Unit) {
                 }
             }
         )
+    }
+}
+
+@Composable
+fun AccessDeniedScreen(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            "آپ کو اس حصے تک رسائی کی اجازت نہیں",
+            color = Green,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onBack,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Green
+            )
+        ) {
+            Text("واپس جائیں")
+        }
     }
 }
 
@@ -609,59 +724,7 @@ fun DashboardCard(
             )
         }
     }
-    @Composable
-fun TeacherManagementMenu(
-    onTeacherData: () -> Unit,
-    onTeacherAttendance: () -> Unit,
-    onBack: () -> Unit
-) {
-    CompositionLocalProvider(
-        LocalLayoutDirection provides LayoutDirection.Rtl
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onBack) {
-                    Text("واپس", color = Green)
-                }
-
-                Spacer(Modifier.weight(1f))
-
-                Text(
-                    "اساتذہ کا نظام",
-                    color = Green,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(Modifier.height(30.dp))
-
-            DashboardCard(
-                "اساتذہ کا ڈیٹا",
-                "اساتذہ کی فہرست اور رپورٹس"
-            ) {
-                onTeacherData()
-            }
-
-            DashboardCard(
-                "اساتذہ کی حاضری",
-                "پانچ شفٹوں کی حاضری"
-            ) {
-                onTeacherAttendance()
-            }
-            
-        }
-    }
 }
-        }
 
 @Composable
 fun TeacherManagementMenu(
@@ -685,7 +748,9 @@ fun TeacherManagementMenu(
                 TextButton(onClick = onBack) {
                     Text("واپس", color = Green)
                 }
+
                 Spacer(Modifier.weight(1f))
+
                 Text(
                     "اساتذہ کا نظام",
                     color = Green,
@@ -698,18 +763,17 @@ fun TeacherManagementMenu(
 
             DashboardCard(
                 "اساتذہ کا ڈیٹا",
-                "اساتذہ کی فہرست اور رپورٹس"
+                "اساتذہ کی فہرست اور ریکارڈ"
             ) {
                 onTeacherData()
             }
 
             DashboardCard(
                 "اساتذہ کی حاضری",
-                "پانچ شفٹوں کی حاضری"
+                "اساتذہ کی حاضری کا انتظام"
             ) {
                 onTeacherAttendance()
             }
         }
     }
 }
-
