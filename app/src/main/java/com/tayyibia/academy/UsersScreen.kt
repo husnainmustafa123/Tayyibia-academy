@@ -116,7 +116,7 @@ fun UsersScreen(
                     val client = HttpClient(Android)
                     try {
                         val response = client.post(
-                            "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/manage-users"
+                            "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/hyper-endpoint"
                         ) {
                             header("Authorization", "Bearer $token")
                             contentType(ContentType.Application.Json)
