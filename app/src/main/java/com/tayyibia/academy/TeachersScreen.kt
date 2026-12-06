@@ -62,7 +62,7 @@ data class TeacherShiftAssignment(
 )
 
 @Serializable
-data class AcademyClass(
+data class TeacherAcademyClass(
     val id: String,
     val department: String,
     @SerialName("class_name") val className: String
@@ -85,7 +85,7 @@ fun TeachersScreen(
 
     var teachers by remember { mutableStateOf(emptyList<TeacherRecord>()) }
     var shiftAssignments by remember { mutableStateOf(emptyList<TeacherShiftAssignment>()) }
-    var classes by remember { mutableStateOf(emptyList<AcademyClass>()) }
+    var classes by remember { mutableStateOf(emptyList<TeacherAcademyClass>()) }
     var classAssignments by remember { mutableStateOf(emptyList<TeacherClassAssignment>()) }
     var attendanceRecords by remember { mutableStateOf(emptyList<TeacherAttendanceRecord>()) }
 
@@ -147,7 +147,7 @@ fun TeachersScreen(
                 shiftAssignments = supabase.from("teacher_shift_assignments").select()
                     .decodeList<TeacherShiftAssignment>()
                 classes = supabase.from("academy_classes").select()
-                    .decodeList<AcademyClass>()
+                    .decodeList<TeacherAcademyClass>()
                 classAssignments = supabase.from("teacher_class_assignments").select()
                     .decodeList<TeacherClassAssignment>()
             } catch (e: Exception) {
