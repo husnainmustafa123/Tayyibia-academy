@@ -1,4 +1,3 @@
-
 package com.tayyibia.academy
 
 import androidx.compose.foundation.layout.*
@@ -9,502 +8,398 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 
-private val AttendanceGreen = Color(0xFF00543F)
-private val AttendanceCream = Color(0xFFFFF8E7)
+private val StudentAttendanceGreen = Color(0xFF00543F)
+private val StudentAttendanceCream = Color(0xFFFFF8E7)
 
 @Serializable
 data class AttendanceStudent(
     val id: String,
     @SerialName("full_name") val fullName: String,
-    @SerialName("roll_number") val rollNumber: String,
+    @SerialName("roll_number") val rollNumber: String? = null,
     val department: String,
     @SerialName("class_name") val className: String
 )
 
 @Serializable
-data class AttendanceRecord(
+data class StudentAttendanceRow(
+    val id: String? = null,
     @SerialName("student_id") val studentId: String,
     @SerialName("attendance_date") val attendanceDate: String,
     val status: String,
     @SerialName("marked_by") val markedBy: String
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttendanceScreen(
     department: String,
     className: String,
     onBack: () -> Unit = {}
 ) {
-    val today = LocalDate.now()
+    val scope = rememberCoroutineScope()
 
-    var selectedYear by remember { mutableIntStateOf(today.year) }
-    var selectedMonth by remember { mutableIntStateOf(today.monthValue) }
-    var selectedDay by remember { mutableIntStateOf(today.dayOfMonth) }
-
-    var students by remember {
-        mutableStateOf(emptyList<AttendanceStudent>())
-    }
-
-    var attendance by remember {
-        mutableStateOf(mapOf<String, String>())
-    }
-
-    var savedIds by remember {
-        mutableStateOf(setOf<String>())
-    }
-
-    var monthRecords by remember {
-        mutableStateOf(emptyList<AttendanceRecord>())
-    }
+    var students by remember { mutableStateOf(emptyList<AttendanceStudent>()) }
+    var savedAttendance by remember { mutableStateOf(emptyMap<String, String>()) }
+    var selectedStatuses by remember { mutableStateOf(emptyMap<String, String>()) }
 
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
+    val today = LocalDate.now()
+    var selectedYear by remember { mutableIntStateOf(today.year.coerceIn(2026, 2040)) }
+    var selectedMonth by remember { mutableIntStateOf(today.monthValue) }
+    var selectedDay by remember {
+        mutableIntStateOf(today.dayOfMonth.coerceAtMost(YearMonth.of(today.year.coerceIn(2026, 2040), today.monthValue).lengthOfMonth()))
+    }
+
     var yearMenu by remember { mutableStateOf(false) }
     var monthMenu by remember { mutableStateOf(false) }
-    var dayMenu by remember { mutableStateOf(false) }
+    var dayPickerOpen by remember { mutableStateOf(false) }
 
     val months = listOf(
-        "جنوری", "فروری", "مارچ", "اپریل",
-        "مئی", "جون", "جولائی", "اگست",
-        "ستمبر", "اکتوبر", "نومبر", "دسمبر"
+        "جنوری", "فروری", "مارچ", "اپریل", "مئی", "جون",
+        "جولائی", "اگست", "ستمبر", "اکتوبر", "نومبر", "دسمبر"
     )
 
-    val daysInMonth = remember(selectedYear, selectedMonth) {
-        YearMonth.of(selectedYear, selectedMonth).lengthOfMonth()
-    }
+    val daysInMonth = YearMonth.of(selectedYear, selectedMonth).lengthOfMonth()
+    val safeDay = selectedDay.coerceIn(1, daysInMonth)
+    val selectedDate = LocalDate.of(selectedYear, selectedMonth, safeDay).toString()
 
-    LaunchedEffect(selectedYear, selectedMonth) {
-        if (selectedDay > daysInMonth) {
-            selectedDay = daysInMonth
-        }
-    }
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = LocalDate.of(selectedYear, selectedMonth, safeDay)
+            .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange = 2026..2040
+    )
 
-    val selectedDate = remember(
-        selectedYear,
-        selectedMonth,
-        selectedDay
-    ) {
-        LocalDate.of(
-            selectedYear,
-            selectedMonth,
-            selectedDay
-        ).toString()
-    }
-
-    suspend fun loadData() {
-        loading = true
-        message = ""
-
-        try {
-            val studentList = supabase
-                .from("students")
-                .select {
+    fun loadClassStudents() {
+        scope.launch {
+            loading = true
+            message = ""
+            try {
+                students = supabase.from("students").select {
                     filter {
                         eq("department", department)
                         eq("class_name", className)
                     }
-                }
-                .decodeList<AttendanceStudent>()
-
-            students = studentList
-
-            val allRecords = supabase
-                .from("student_attendance")
-                .select()
-                .decodeList<AttendanceRecord>()
-
-            val monthPrefix = String.format(
-                "%04d-%02d",
-                selectedYear,
-                selectedMonth
-            )
-
-            val classMonthRecords = allRecords.filter { record ->
-                record.attendanceDate.startsWith(monthPrefix) &&
-                    studentList.any { it.id == record.studentId }
+                }.decodeList<AttendanceStudent>()
+            } catch (e: Exception) {
+                message = "طلبہ کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
             }
-
-            monthRecords = classMonthRecords
-
-            val dayRecords = classMonthRecords.filter {
-                it.attendanceDate == selectedDate
-            }
-
-            attendance = dayRecords.associate {
-                it.studentId to it.status
-            }
-
-            savedIds = dayRecords.map {
-                it.studentId
-            }.toSet()
-
-        } catch (e: Exception) {
-            message = "ریکارڈ لوڈ نہیں ہوا: ${e.message}"
+            loading = false
         }
-
-        loading = false
     }
 
-    LaunchedEffect(
-        department,
-        className,
-        selectedDate,
-        selectedYear,
-        selectedMonth
-    ) {
-        loadData()
+    fun loadDateAttendance(date: String) {
+        scope.launch {
+            loading = true
+            message = ""
+            try {
+                val rows = supabase.from("student_attendance").select {
+                    filter {
+                        eq("attendance_date", date)
+                    }
+                }.decodeList<StudentAttendanceRow>()
+
+                val classStudentIds = students.map { it.id }.toSet()
+                val classRows = rows.filter { it.studentId in classStudentIds }
+
+                savedAttendance = classRows.associate { it.studentId to it.status }
+                selectedStatuses = emptyMap()
+            } catch (e: Exception) {
+                message = "حاضری حاصل نہیں ہوئی: ${e.message}"
+            }
+            loading = false
+        }
     }
 
-    val presentCount = attendance.values.count {
-        it == "حاضر"
+    fun saveAttendance() {
+        scope.launch {
+            saving = true
+            message = ""
+            try {
+                val markedBy = supabase.auth.currentUserOrNull()?.id
+                    ?: throw Exception("لاگ اِن صارف کی شناخت نہیں ملی")
+
+                val newRows = students.mapNotNull { student ->
+                    val status = selectedStatuses[student.id] ?: return@mapNotNull null
+                    if (student.id in savedAttendance) return@mapNotNull null
+
+                    StudentAttendanceRow(
+                        studentId = student.id,
+                        attendanceDate = selectedDate,
+                        status = status,
+                        markedBy = markedBy
+                    )
+                }
+
+                if (newRows.isEmpty()) {
+                    message = "حاضری منتخب کریں، یا یہ حاضری پہلے ہی محفوظ ہے"
+                } else {
+                    // صرف INSERT استعمال ہوتا ہے؛ محفوظ ریکارڈ پر UPDATE یا DELETE نہیں ہوتا۔
+                    supabase.from("student_attendance").insert(newRows)
+                    message = "طلبہ کی حاضری محفوظ ہوگئی"
+                    loadDateAttendance(selectedDate)
+                }
+            } catch (e: Exception) {
+                message = "حاضری محفوظ نہیں ہوئی: ${e.message}"
+            }
+            saving = false
+        }
     }
 
-    val absentCount = attendance.values.count {
-        it == "غیر حاضر"
+    LaunchedEffect(department, className) {
+        loadClassStudents()
     }
 
-    val leaveCount = attendance.values.count {
-        it == "چھٹی"
+    LaunchedEffect(selectedDate, students) {
+        if (students.isNotEmpty()) loadDateAttendance(selectedDate)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = StudentAttendanceCream
         ) {
-            TextButton(onClick = onBack) {
-                Text("واپس")
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            Text(
-                "بچوں کی حاضری",
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Bold,
-                color = AttendanceGreen
-            )
-        }
-
-        Text(
-            department,
-            color = AttendanceGreen
-        )
-
-        Text(
-            className,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            color = AttendanceGreen
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            "سال منتخب کریں",
-            fontWeight = FontWeight.Bold
-        )
-
-        Box {
-            OutlinedButton(
-                onClick = { yearMenu = true },
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier.fillMaxSize().padding(14.dp)
             ) {
-                Text("سال: $selectedYear")
-            }
-
-            DropdownMenu(
-                expanded = yearMenu,
-                onDismissRequest = { yearMenu = false }
-            ) {
-                
-(today.year..2040).forEach { year ->
-    
-                    DropdownMenuItem(
-                        text = { Text(year.toString()) },
-                        onClick = {
-                            selectedYear = year
-                            yearMenu = false
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onBack) {
+                        Text("واپس", color = StudentAttendanceGreen)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "طلبہ کی حاضری",
+                        color = StudentAttendanceGreen,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-        }
 
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "مہینہ منتخب کریں",
-            fontWeight = FontWeight.Bold
-        )
-
-        Box {
-            OutlinedButton(
-                onClick = { monthMenu = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(months[selectedMonth - 1])
-            }
-
-            DropdownMenu(
-                expanded = monthMenu,
-                onDismissRequest = { monthMenu = false }
-            ) {
-                months.forEachIndexed { index, month ->
-                    DropdownMenuItem(
-                        text = { Text(month) },
-                        onClick = {
-                            selectedMonth = index + 1
-                            monthMenu = false
-                        }
-                    )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("شعبہ: $department", fontWeight = FontWeight.Bold, color = StudentAttendanceGreen)
+                        Text("جماعت: $className", color = StudentAttendanceGreen)
+                    }
                 }
-            }
-        }
 
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "تاریخ منتخب کریں",
-            fontWeight = FontWeight.Bold
-        )
-
-        Box {
-            OutlinedButton(
-                onClick = { dayMenu = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    String.format(
-                        "%04d-%02d-%02d",
-                        selectedYear,
-                        selectedMonth,
-                        selectedDay
-                    )
+                    "سال اور مہینہ منتخب کریں",
+                    color = StudentAttendanceGreen,
+                    fontWeight = FontWeight.Bold
                 )
-            }
 
-            DropdownMenu(
-                expanded = dayMenu,
-                onDismissRequest = { dayMenu = false }
-            ) {
-                (1..daysInMonth).forEach { day ->
-                    DropdownMenuItem(
-                        text = { Text(day.toString()) },
-                        onClick = {
-                            selectedDay = day
-                            dayMenu = false
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { yearMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("سال: $selectedYear")
                         }
+                        DropdownMenu(
+                            expanded = yearMenu,
+                            onDismissRequest = { yearMenu = false }
+                        ) {
+                            (2026..2040).forEach { year ->
+                                DropdownMenuItem(
+                                    text = { Text(year.toString()) },
+                                    onClick = {
+                                        selectedYear = year
+                                        selectedDay = selectedDay.coerceAtMost(
+                                            YearMonth.of(year, selectedMonth).lengthOfMonth()
+                                        )
+                                        yearMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { monthMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(months[selectedMonth - 1])
+                        }
+                        DropdownMenu(
+                            expanded = monthMenu,
+                            onDismissRequest = { monthMenu = false }
+                        ) {
+                            months.forEachIndexed { index, month ->
+                                DropdownMenuItem(
+                                    text = { Text(month) },
+                                    onClick = {
+                                        selectedMonth = index + 1
+                                        selectedDay = selectedDay.coerceAtMost(
+                                            YearMonth.of(selectedYear, index + 1).lengthOfMonth()
+                                        )
+                                        monthMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { dayPickerOpen = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("تاریخ: $selectedDate  — دن منتخب کریں")
+                }
+
+                Text(
+                    "حاضری محفوظ ہونے کے بعد تبدیل نہیں کی جا سکتی۔",
+                    color = Color(0xFFB3261E),
+                    fontSize = 13.sp
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("طلبہ: ${students.size}", color = StudentAttendanceGreen, fontWeight = FontWeight.Bold)
+                    Text("محفوظ: ${savedAttendance.size}", color = StudentAttendanceGreen, fontWeight = FontWeight.Bold)
+                }
+
+                if (loading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = StudentAttendanceGreen
                     )
                 }
-            }
-        }
 
-        Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(students, key = { it.id }) { student ->
+                        val savedStatus = savedAttendance[student.id]
+                        val chosenStatus = selectedStatuses[student.id]
 
-        Text(
-            "کل طلبہ: ${students.size}",
-            fontWeight = FontWeight.Bold
-        )
-
-        Text(
-            "حاضر: $presentCount   غیر حاضر: $absentCount   چھٹی: $leaveCount"
-        )
-
-        if (message.isNotBlank()) {
-            Text(
-                message,
-                color = Color.Red
-            )
-        }
-
-        if (loading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    color = AttendanceGreen
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f)
-            ) {
-                items(students) { student ->
-                    val status = attendance[student.id] ?: ""
-
-                    val studentMonthRecords =
-                        monthRecords.filter {
-                            it.studentId == student.id
-                        }
-
-                    val monthlyPresent =
-                        studentMonthRecords.count {
-                            it.status == "حاضر"
-                        }
-
-                    val monthlyAbsent =
-                        studentMonthRecords.count {
-                            it.status == "غیر حاضر"
-                        }
-
-                    val monthlyLeave =
-                        studentMonthRecords.count {
-                            it.status == "چھٹی"
-                        }
-
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 5.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp)
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
-                            Text(
-                                "رول نمبر: ${student.rollNumber}",
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(
+                                    student.fullName,
+                                    color = StudentAttendanceGreen,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text("رول نمبر: ${student.rollNumber ?: "درج نہیں"}", fontSize = 13.sp)
 
-                            Text(
-                                student.fullName,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement =
-                                    Arrangement.SpaceBetween
-                            ) {
-                                listOf(
-                                    "حاضر",
-                                    "غیر حاضر",
-                                    "چھٹی"
-                                ).forEach { option ->
-                                    TextButton(
-                                        onClick = {
-                                            attendance =
-                                                attendance +
-                                                    (student.id to option)
-                                        }
+                                if (savedStatus != null) {
+                                    Text(
+                                        "محفوظ حاضری: $savedStatus",
+                                        color = StudentAttendanceGreen,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
                                     ) {
-                                        Text(
-                                            if (status == option)
-                                                "✓ $option"
-                                            else
-                                                option,
-                                            color =
-                                                if (status == option)
-                                                    AttendanceGreen
-                                                else
-                                                    Color.DarkGray
-                                        )
+                                        listOf("حاضر", "غیر حاضر", "چھٹی").forEach { status ->
+                                            TextButton(
+                                                enabled = !saving && !loading,
+                                                onClick = {
+                                                    selectedStatuses = selectedStatuses + (student.id to status)
+                                                }
+                                            ) {
+                                                Text(
+                                                    if (chosenStatus == status) "✓ $status" else status,
+                                                    color = if (chosenStatus == status) StudentAttendanceGreen else Color.DarkGray,
+                                                    fontWeight = if (chosenStatus == status) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-
-                            if (student.id in savedIds) {
-                                Text(
-                                    "آج کی حاضری محفوظ ہو چکی ہے",
-                                    color = AttendanceGreen,
-                                    fontSize = 12.sp
-                                )
-                            }
-
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            )
-
-                            Text(
-                                "ماہانہ رپورٹ: ${months[selectedMonth - 1]} $selectedYear",
-                                color = AttendanceGreen,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Text(
-                                "حاضر: $monthlyPresent   غیر حاضر: $monthlyAbsent   چھٹی: $monthlyLeave"
-                            )
                         }
                     }
                 }
+
+                if (students.isEmpty() && !loading) {
+                    Text(
+                        "اس جماعت میں کوئی طالب علم موجود نہیں۔",
+                        color = StudentAttendanceGreen,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                if (message.isNotBlank()) {
+                    Text(message, color = StudentAttendanceGreen, fontSize = 13.sp)
+                }
+
+                Button(
+                    onClick = { saveAttendance() },
+                    enabled = !saving && !loading && students.isNotEmpty() &&
+                        selectedStatuses.any { it.key !in savedAttendance.keys },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StudentAttendanceGreen)
+                ) {
+                    Text(if (saving) "محفوظ ہو رہی ہے..." else "حاضری محفوظ کریں", fontSize = 18.sp)
+                }
             }
         }
+    }
 
-        Button(
-            onClick = {
-                saving = true
-                message = ""
+    if (dayPickerOpen) {
+        DatePickerDialog(
+            onDismissRequest = { dayPickerOpen = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            val picked = LocalDate.ofEpochDay(millis / 86_400_000L)
+                            selectedYear = picked.year
+                            selectedMonth = picked.monthValue
+                            selectedDay = picked.dayOfMonth
+                        }
+                        dayPickerOpen = false
+                    }
+                ) {
+                    Text("منتخب کریں")
+                }
             },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !loading &&
-                !saving &&
-                attendance.isNotEmpty(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = AttendanceGreen
-            )
-        ) {
-            Text("حاضری محفوظ کریں")
-        }
-
-        if (saving) {
-            LaunchedEffect(saving) {
-                try {
-                    val userId = supabase.auth.currentUserOrNull()?.id
-                        ?: throw Exception("دوبارہ لاگ اِن کریں")
-
-                    attendance.forEach { (studentId, status) ->
-                        if (studentId in savedIds) {
-                            supabase.from("student_attendance").update({
-                                set("status", status)
-                                set("marked_by", userId)
-                            }) {
-                                filter {
-                                    eq("student_id", studentId)
-                                    eq("attendance_date", selectedDate)
-                                }
-                            }
-                        } else {
-                            val record = AttendanceRecord(
-                                studentId = studentId,
-                                attendanceDate = selectedDate,
-                                status = status,
-                                markedBy = userId
-                            )
-
-                            supabase
-                                .from("student_attendance")
-                                .insert(record)
-                        }
-                    }
-
-                    message = "حاضری کامیابی سے محفوظ ہو گئی"
-                    loadData()
-
-                } catch (e: Exception) {
-                    message = "محفوظ نہیں ہوئی: ${e.message}"
+            dismissButton = {
+                TextButton(onClick = { dayPickerOpen = false }) {
+                    Text("منسوخ")
                 }
-
-                saving = false
             }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 }
