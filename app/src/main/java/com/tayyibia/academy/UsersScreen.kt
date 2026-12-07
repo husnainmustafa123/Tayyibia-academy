@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.request.header
@@ -43,158 +44,387 @@ data class AppUser(
     @SerialName("is_active") val isActive: Boolean = true
 )
 
+@Serializable
+data class PermissionItem(
+    @SerialName("permission_key") val permissionKey: String,
+    @SerialName("permission_name") val permissionName: String,
+    val description: String? = null
+)
+
+@Serializable
+data class UserPermissionRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("permission_key") val permissionKey: String,
+    @SerialName("is_allowed") val isAllowed: Boolean
+)
+
 @Composable
 fun UsersScreen(onBack: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
+
     var users by remember { mutableStateOf<List<AppUser>>(emptyList()) }
+    var permissionCatalog by remember { mutableStateOf<List<PermissionItem>>(emptyList()) }
+    var permissionsByUser by remember {
+        mutableStateOf<Map<String, List<UserPermissionRow>>>(emptyMap())
+    }
+
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var accessChecked by remember { mutableStateOf(false) }
     var hasAccess by remember { mutableStateOf(false) }
+
     var showAddDialog by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf("teacher") }
     var roleMenuExpanded by remember { mutableStateOf(false) }
+
     val currentUserId = supabase.auth.currentUserOrNull()?.id
 
     fun loadUsers() {
         if (!hasAccess) return
         scope.launch {
             loading = true
+            message = ""
             try {
-                users = withContext(Dispatchers.IO) {
-                    supabase.from("profiles").select().decodeList<AppUser>()
+                val result = withContext(Dispatchers.IO) {
+                    val userList = supabase.from("profiles")
+                        .select()
+                        .decodeList<AppUser>()
+
+                    val catalog = supabase.from("permission_catalog")
+                        .select()
+                        .decodeList<PermissionItem>()
+
+                    val permissionRows = supabase.from("user_permissions")
+                        .select()
+                        .decodeList<UserPermissionRow>()
+
+                    Triple(userList, catalog, permissionRows)
                 }
-                message = ""
+                users = result.first
+                permissionCatalog = result.second
+                permissionsByUser = result.third.groupBy { it.userId }
             } catch (e: Exception) {
-                message = "صارفین کا ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
-            } finally { loading = false }
+                message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
+            } finally {
+                loading = false
+            }
         }
     }
 
     LaunchedEffect(currentUserId) {
         accessChecked = false
         hasAccess = false
+
         if (currentUserId == null) {
             message = "دوبارہ لاگ اِن کریں"
             accessChecked = true
             return@LaunchedEffect
         }
+
         try {
-            val profile = withContext(Dispatchers.IO) {
-                supabase.from("profiles").select {
-                    filter { eq("id", currentUserId) }
-                }.decodeList<AppUser>().firstOrNull()
+            val currentProfile = withContext(Dispatchers.IO) {
+                supabase.from("profiles")
+                    .select {
+                        filter { eq("id", currentUserId) }
+                    }
+                    .decodeList<AppUser>()
+                    .firstOrNull()
             }
-            hasAccess = profile != null && profile.isActive && profile.role == "super_admin"
-            if (!hasAccess) message = "صارفین کے انتظام کی اجازت صرف مرکزی منتظم کو ہے"
+
+            hasAccess = currentProfile != null &&
+                currentProfile.isActive &&
+                currentProfile.role == "super_admin"
+
+            if (!hasAccess) {
+                message = if (currentProfile == null || !currentProfile.isActive) {
+                    "آپ کا اکاؤنٹ فعال نہیں ہے"
+                } else {
+                    "صارفین اور اجازتوں کی اسکرین صرف مرکزی منتظم کے لیے ہے"
+                }
+            }
         } catch (e: Exception) {
             message = "اجازت چیک نہیں ہو سکی: ${e.message}"
-        } finally { accessChecked = true }
+            hasAccess = false
+        } finally {
+            accessChecked = true
+        }
+
         if (hasAccess) loadUsers()
     }
 
     fun createUser() {
-        if (!hasAccess) { message = "صرف مرکزی منتظم نیا صارف بنا سکتا ہے"; return }
+        if (!hasAccess) {
+            message = "صرف مرکزی منتظم نیا صارف بنا سکتا ہے"
+            return
+        }
         if (fullName.isBlank() || email.isBlank() || password.length < 8) {
             message = "نام، ای میل اور کم از کم 8 حروف کا پاس ورڈ درج کریں"
             return
         }
+
         scope.launch {
             saving = true
+            message = ""
             try {
-                val token = supabase.auth.currentSessionOrNull()?.accessToken
-                    ?: throw Exception("دوبارہ لاگ اِن کریں")
-                val body = buildJsonObject {
-                    put("email", email.trim()); put("password", password)
-                    put("full_name", fullName.trim()); put("role", selectedRole)
+                val token = supabase.auth.currentSessionOrNull()
+                    ?.accessToken ?: throw Exception("دوبارہ لاگ اِن کریں")
+
+                val payload = buildJsonObject {
+                    put("email", email.trim())
+                    put("password", password)
+                    put("full_name", fullName.trim())
+                    put("role", selectedRole)
                 }
+
                 val result = withContext(Dispatchers.IO) {
                     val client = HttpClient(Android)
                     try {
-                        val response = client.post("https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/hyper-endpoint") {
+                        val response = client.post(
+                            "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/hyper-endpoint"
+                        ) {
                             header("Authorization", "Bearer $token")
                             contentType(ContentType.Application.Json)
-                            setBody(body.toString())
+                            setBody(payload.toString())
                         }
                         response.status.value to response.bodyAsText()
-                    } finally { client.close() }
+                    } finally {
+                        client.close()
+                    }
                 }
+
                 if (result.first in 200..299) {
                     message = "صارف کا اکاؤنٹ بن گیا"
-                    fullName = ""; email = ""; password = ""; selectedRole = "teacher"
+                    fullName = ""
+                    email = ""
+                    password = ""
+                    selectedRole = "teacher"
                     showAddDialog = false
                     loadUsers()
-                } else message = "اکاؤنٹ نہیں بنا: ${result.second}"
-            } catch (e: Exception) { message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}" }
-            finally { saving = false }
+                } else {
+                    message = "اکاؤنٹ نہیں بنا: ${result.second}"
+                }
+            } catch (e: Exception) {
+                message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}"
+            } finally {
+                saving = false
+            }
         }
     }
 
-    fun changeUserStatus(user: AppUser) {
-        if (!hasAccess) { message = "آپ کو یہ اجازت حاصل نہیں"; return }
-        if (user.role == "super_admin" || user.id == currentUserId) {
-            message = "مرکزی منتظم یا اپنا موجودہ اکاؤنٹ غیر فعال نہیں کیا جا سکتا"
+    fun changePermission(user: AppUser, permission: PermissionItem, allowed: Boolean) {
+        if (!hasAccess || user.role != "admin" || !user.isActive) {
+            message = "صرف فعال منتظم کی اجازت تبدیل ہو سکتی ہے"
             return
         }
+
         scope.launch {
             saving = true
+            message = ""
             try {
                 withContext(Dispatchers.IO) {
-                    supabase.from("profiles").update({ set("is_active", !user.isActive) }) {
-                        filter { eq("id", user.id) }
-                    }
+                    supabase.postgrest.rpc(
+                        "set_user_permission",
+                        parameters = buildJsonObject {
+                            put("p_user_id", user.id)
+                            put("p_permission_key", permission.permissionKey)
+                            put("p_is_allowed", allowed)
+                        }
+                    )
                 }
-                message = if (user.isActive) "صارف کا اکاؤنٹ غیر فعال ہوگیا" else "صارف کا اکاؤنٹ دوبارہ فعال ہوگیا"
+
+                message = if (allowed) {
+                    "${permission.permissionName}: اجازت دے دی گئی"
+                } else {
+                    "${permission.permissionName}: اجازت بند کر دی گئی"
+                }
                 loadUsers()
-            } catch (e: Exception) { message = "حالت تبدیل نہیں ہوئی: ${e.message}" }
-            finally { saving = false }
+            } catch (e: Exception) {
+                message = "اجازت تبدیل نہیں ہو سکی: ${e.message}"
+            } finally {
+                saving = false
+            }
         }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         when {
-            !accessChecked -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = UsersGreen)
-            }
-            !hasAccess -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(message.ifBlank { "آپ کو اس صفحے کی اجازت حاصل نہیں" }, color = MaterialTheme.colorScheme.error, fontSize = 18.sp)
-                Spacer(Modifier.height(20.dp)); Button(onClick = onBack) { Text("واپس جائیں") }
-            }
-            else -> Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onBack) { Text("واپس", color = UsersGreen) }
-                    Spacer(Modifier.weight(1f))
-                    Text("صارفین اور اجازتیں", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = UsersGreen)
+            !accessChecked -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = UsersGreen)
                 }
-                Text("مرکزی منتظم: مکمل اختیارات", color = UsersGreen, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text("استاد اور منتظم کے اکاؤنٹ فعال یا غیر فعال کیے جا سکتے ہیں۔ مرکزی منتظم کا اکاؤنٹ محفوظ رہے گا。", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { message = ""; showAddDialog = true }, modifier = Modifier.fillMaxWidth(), enabled = !saving, colors = ButtonDefaults.buttonColors(containerColor = UsersGreen)) { Text("نیا صارف شامل کریں") }
-                if (message.isNotBlank()) {
+            }
+
+            !hasAccess -> {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        message.ifBlank { "آپ کو اس صفحے کی اجازت حاصل نہیں" },
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 18.sp
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = onBack) { Text("واپس جائیں") }
+                }
+            }
+
+            else -> {
+                Column(Modifier.fillMaxSize().padding(16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = onBack) {
+                            Text("واپس", color = UsersGreen)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "صارفین اور اجازتیں",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = UsersGreen
+                        )
+                    }
+
+                    Text(
+                        "مرکزی منتظم: مکمل اختیارات",
+                        color = UsersGreen,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Text(message, color = if (message.contains("بن گیا") || message.contains("غیر فعال ہوگیا") || message.contains("دوبارہ فعال ہوگیا")) UsersGreen else MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                when {
-                    loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = UsersGreen) }
-                    users.isEmpty() -> Text("ابھی کوئی صارف موجود نہیں")
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(users, key = { it.id }) { user ->
-                            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(user.fullName.ifBlank { "نام درج نہیں" }, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                    Text(user.email)
-                                    Text(when (user.role) { "super_admin" -> "مرکزی منتظم"; "admin" -> "منتظم"; else -> "استاد" })
-                                    Text(if (user.isActive) "فعال" else "غیر فعال", color = if (user.isActive) UsersGreen else MaterialTheme.colorScheme.error)
-                                    if (user.role != "super_admin" && user.id != currentUserId) {
-                                        Spacer(Modifier.height(8.dp))
-                                        OutlinedButton(onClick = { changeUserStatus(user) }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
-                                            Text(if (user.isActive) "غیر فعال کریں" else "دوبارہ فعال کریں", color = if (user.isActive) MaterialTheme.colorScheme.error else UsersGreen)
+                    Text(
+                        "ہر فعال منتظم کے لیے نیچے الگ الگ اختیارات منتخب کریں۔ تبدیلی محفوظ ہوتے ہی ڈیٹابیس میں درج ہوگی۔",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    Button(
+                        onClick = {
+                            message = ""
+                            showAddDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !saving,
+                        colors = ButtonDefaults.buttonColors(containerColor = UsersGreen)
+                    ) {
+                        Text("نیا صارف شامل کریں")
+                    }
+
+                    if (message.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            message,
+                            color = if (
+                                message.contains("بن گیا") ||
+                                message.contains("اجازت دے دی") ||
+                                message.contains("اجازت بند")
+                            ) UsersGreen else MaterialTheme.colorScheme.error,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    when {
+                        loading -> {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = UsersGreen)
+                            }
+                        }
+
+                        users.isEmpty() -> Text("ابھی کوئی صارف موجود نہیں")
+
+                        else -> {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(users, key = { it.id }) { user ->
+                                    Card(
+                                        Modifier.fillMaxWidth(),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                    ) {
+                                        Column(Modifier.padding(14.dp)) {
+                                            Text(
+                                                user.fullName.ifBlank { "نام درج نہیں" },
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 18.sp
+                                            )
+                                            Text(user.email)
+                                            Text(
+                                                when (user.role) {
+                                                    "super_admin" -> "مرکزی منتظم"
+                                                    "admin" -> "منتظم"
+                                                    else -> "استاد"
+                                                }
+                                            )
+                                            Text(
+                                                if (user.isActive) "فعال" else "غیر فعال",
+                                                color = if (user.isActive) UsersGreen
+                                                else MaterialTheme.colorScheme.error
+                                            )
+
+                                            if (
+                                                user.role == "admin" &&
+                                                user.isActive
+                                            ) {
+                                                HorizontalDivider(
+                                                    Modifier.padding(vertical = 10.dp)
+                                                )
+                                                Text(
+                                                    "منتظم کی تفصیلی اجازتیں",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = UsersGreen,
+                                                    fontSize = 16.sp
+                                                )
+
+                                                permissionCatalog.forEach { permission ->
+                                                    val checked = permissionsByUser[user.id]
+                                                        ?.firstOrNull {
+                                                            it.permissionKey == permission.permissionKey
+                                                        }?.isAllowed ?: false
+
+                                                    Row(
+                                                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(Modifier.weight(1f)) {
+                                                            Text(
+                                                                permission.permissionName,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                            permission.description?.let {
+                                                                Text(
+                                                                    it,
+                                                                    fontSize = 11.sp,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                        }
+                                                        Switch(
+                                                            checked = checked,
+                                                            onCheckedChange = {
+                                                                changePermission(user, permission, it)
+                                                            },
+                                                            enabled = !saving
+                                                        )
+                                                    }
+                                                }
+                                            } else if (user.role == "teacher") {
+                                                Text(
+                                                    "استاد کی رسائی صرف اپنی حاضری اور مقررہ جماعت کی طلبہ حاضری تک محدود ہونی چاہیے۔",
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -211,20 +441,73 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 title = { Text("نیا صارف شامل کریں") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(fullName, { fullName = it }, label = { Text("مکمل نام") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(email, { email = it }, label = { Text("ای میل") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                        OutlinedTextField(password, { password = it }, label = { Text("پاس ورڈ، کم از کم 8 حروف") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+                        OutlinedTextField(
+                            value = fullName,
+                            onValueChange = { fullName = it },
+                            label = { Text("مکمل نام") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("ای میل") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("پاس ورڈ، کم از کم 8 حروف") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation()
+                        )
                         Box {
-                            OutlinedButton(onClick = { roleMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(if (selectedRole == "admin") "عہدہ: منتظم" else "عہدہ: استاد") }
-                            DropdownMenu(expanded = roleMenuExpanded, onDismissRequest = { roleMenuExpanded = false }) {
-                                DropdownMenuItem(text = { Text("منتظم") }, onClick = { selectedRole = "admin"; roleMenuExpanded = false })
-                                DropdownMenuItem(text = { Text("استاد") }, onClick = { selectedRole = "teacher"; roleMenuExpanded = false })
+                            OutlinedButton(
+                                onClick = { roleMenuExpanded = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (selectedRole == "admin") "عہدہ: منتظم"
+                                    else "عہدہ: استاد"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = roleMenuExpanded,
+                                onDismissRequest = { roleMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("منتظم") },
+                                    onClick = {
+                                        selectedRole = "admin"
+                                        roleMenuExpanded = false
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("استاد") },
+                                    onClick = {
+                                        selectedRole = "teacher"
+                                        roleMenuExpanded = false
+                                    }
+                                )
                             }
                         }
                     }
                 },
-                confirmButton = { Button(onClick = { createUser() }, enabled = !saving) { Text(if (saving) "انتظار کریں..." else "اکاؤنٹ بنائیں") } },
-                dismissButton = { TextButton(onClick = { showAddDialog = false }, enabled = !saving) { Text("منسوخ") } }
+                confirmButton = {
+                    Button(onClick = { createUser() }, enabled = !saving) {
+                        Text(if (saving) "انتظار کریں..." else "اکاؤنٹ بنائیں")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showAddDialog = false },
+                        enabled = !saving
+                    ) {
+                        Text("منسوخ")
+                    }
+                }
             )
         }
     }
