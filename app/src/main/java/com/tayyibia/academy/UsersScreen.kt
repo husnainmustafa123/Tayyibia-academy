@@ -59,14 +59,54 @@ data class UserPermissionRow(
     @SerialName("is_allowed") val isAllowed: Boolean
 )
 
+@Serializable
+private data class UsersTeacherRow(
+    val id: String,
+    @SerialName("user_id") val userId: String? = null,
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("is_active") val isActive: Boolean = true
+)
+
+@Serializable
+private data class TeacherSchoolAssignmentRow(
+    val id: String,
+    @SerialName("teacher_id") val teacherId: String,
+    @SerialName("school_class_id") val schoolClassId: String
+)
+
+@Serializable
+private data class TeacherSchoolAssignmentInsert(
+    @SerialName("teacher_id") val teacherId: String,
+    @SerialName("school_class_id") val schoolClassId: String,
+    @SerialName("assigned_by") val assignedBy: String
+)
+
 @Composable
 fun UsersScreen(onBack: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
 
     var users by remember { mutableStateOf<List<AppUser>>(emptyList()) }
-    var permissionCatalog by remember { mutableStateOf<List<PermissionItem>>(emptyList()) }
+    var permissionCatalog by remember {
+        mutableStateOf<List<PermissionItem>>(emptyList())
+    }
     var permissionsByUser by remember {
         mutableStateOf<Map<String, List<UserPermissionRow>>>(emptyMap())
+    }
+
+    var teacherRecords by remember {
+        mutableStateOf<List<UsersTeacherRow>>(emptyList())
+    }
+    var schoolSections by remember {
+        mutableStateOf<List<SchoolSection>>(emptyList())
+    }
+    var schoolClasses by remember {
+        mutableStateOf<List<SchoolClass>>(emptyList())
+    }
+    var assignments by remember {
+        mutableStateOf<List<TeacherSchoolAssignmentRow>>(emptyList())
+    }
+    var selectedClassByTeacher by remember {
+        mutableStateOf<Map<String, String>>(emptyMap())
     }
 
     var loading by remember { mutableStateOf(false) }
@@ -81,6 +121,10 @@ fun UsersScreen(onBack: () -> Unit = {}) {
     var password by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf("teacher") }
     var roleMenuExpanded by remember { mutableStateOf(false) }
+
+    var expandedTeacherMenu by remember {
+        mutableStateOf<String?>(null)
+    }
 
     val currentUserId = supabase.auth.currentUserOrNull()?.id
 
@@ -105,12 +149,42 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         .select()
                         .decodeList<UserPermissionRow>()
 
-                    Triple(userList, catalog, permissionRows)
+                    val teachers = supabase.from("teachers")
+                        .select()
+                        .decodeList<UsersTeacherRow>()
+
+                    val sections = supabase.from("school_sections")
+                        .select()
+                        .decodeList<SchoolSection>()
+
+                    val classes = supabase.from("school_classes")
+                        .select()
+                        .decodeList<SchoolClass>()
+
+                    val teacherAssignments = supabase
+                        .from("teacher_school_class_assignments")
+                        .select()
+                        .decodeList<TeacherSchoolAssignmentRow>()
+
+                    Triple(
+                        Triple(userList, catalog, permissionRows),
+                        Triple(teachers, sections, classes),
+                        teacherAssignments
+                    )
                 }
 
-                users = result.first
-                permissionCatalog = result.second
-                permissionsByUser = result.third.groupBy { it.userId }
+                users = result.first.first
+                permissionCatalog = result.first.second
+                permissionsByUser = result.first.third.groupBy { it.userId }
+
+                teacherRecords = result.second.first
+                schoolSections = result.second.second
+                schoolClasses = result.second.third
+                assignments = result.third
+
+                selectedClassByTeacher = result.third.associate {
+                    it.teacherId to it.schoolClassId
+                }
 
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
@@ -275,6 +349,70 @@ fun UsersScreen(onBack: () -> Unit = {}) {
         }
     }
 
+    fun saveTeacherClass(user: AppUser) {
+        if (!hasAccess || !user.isActive) {
+            message = "استاد فعال نہیں ہے"
+            return
+        }
+
+        val teacher = teacherRecords.firstOrNull {
+            it.userId == user.id && it.isActive
+        }
+
+        if (teacher == null) {
+            message = "اس استاد کا فعال ٹیچر ریکارڈ یا لاگ اِن لنک موجود نہیں۔ پہلے استاد کے ریکارڈ میں user_id درست کریں۔"
+            return
+        }
+
+        val classId = selectedClassByTeacher[teacher.id]
+
+        if (classId.isNullOrBlank()) {
+            message = "پہلے اسکول کی جماعت منتخب کریں"
+            return
+        }
+
+        if (schoolClasses.none { it.id == classId }) {
+            message = "منتخب جماعت موجود نہیں، دوبارہ لوڈ کریں"
+            return
+        }
+
+        val adminId = currentUserId ?: run {
+            message = "مرکزی منتظم کا اکاؤنٹ نہیں ملا"
+            return
+        }
+
+        scope.launch {
+            saving = true
+            message = ""
+
+            try {
+                withContext(Dispatchers.IO) {
+                    supabase.from("teacher_school_class_assignments")
+                        .delete {
+                            filter { eq("teacher_id", teacher.id) }
+                        }
+
+                    supabase.from("teacher_school_class_assignments")
+                        .insert(
+                            TeacherSchoolAssignmentInsert(
+                                teacherId = teacher.id,
+                                schoolClassId = classId,
+                                assignedBy = adminId
+                            )
+                        )
+                }
+
+                message = "${user.fullName}: اسکول کی جماعت مقرر ہوگئی"
+                loadUsers()
+
+            } catch (e: Exception) {
+                message = "جماعت مقرر نہیں ہو سکی: ${e.message}"
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalLayoutDirection provides LayoutDirection.Rtl
     ) {
@@ -339,7 +477,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        "منتظمین اور اساتذہ کو الگ الگ اجازتیں دی جا سکتی ہیں۔",
+                        "منتظمین اور اساتذہ کو الگ الگ اجازتیں دی جا سکتی ہیں۔ استاد کو اسکول کی جماعت بھی مقرر کی جا سکتی ہے۔",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -368,7 +506,8 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                             color = if (
                                 message.contains("بن گیا") ||
                                 message.contains("اجازت دے دی") ||
-                                message.contains("اجازت بند")
+                                message.contains("اجازت بند") ||
+                                message.contains("مقرر ہوگئی")
                             ) UsersGreen else MaterialTheme.colorScheme.error,
                             fontSize = 13.sp
                         )
@@ -485,6 +624,126 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                                                 )
                                                             },
                                                             enabled = !saving
+                                                        )
+                                                    }
+
+                                                    permission.description?.let {
+                                                        Text(
+                                                            it,
+                                                            fontSize = 11.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            // استاد کے لیے اسکول جماعت مقرر کریں
+                                            if (
+                                                user.role == "teacher" &&
+                                                user.isActive
+                                            ) {
+                                                HorizontalDivider(
+                                                    Modifier.padding(vertical = 10.dp)
+                                                )
+
+                                                Text(
+                                                    "استاد کی اسکول جماعت",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = UsersGreen,
+                                                    fontSize = 16.sp
+                                                )
+
+                                                val teacher = teacherRecords.firstOrNull {
+                                                    it.userId == user.id
+                                                }
+
+                                                if (teacher == null) {
+                                                    Text(
+                                                        "اس استاد کا ٹیچر ریکارڈ ابھی لاگ اِن اکاؤنٹ سے منسلک نہیں ہے۔",
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        fontSize = 12.sp
+                                                    )
+                                                } else {
+                                                    val currentClassId =
+                                                        selectedClassByTeacher[teacher.id]
+
+                                                    val currentClass =
+                                                        schoolClasses.firstOrNull {
+                                                            it.id == currentClassId
+                                                        }
+
+                                                    val currentSection =
+                                                        schoolSections.firstOrNull {
+                                                            it.id == currentClass?.sectionId
+                                                        }
+
+                                                    Text(
+                                                        if (currentClass != null) {
+                                                            "موجودہ جماعت: ${currentSection?.sectionName ?: ""} - ${currentClass.className}"
+                                                        } else {
+                                                            "ابھی کوئی اسکول جماعت مقرر نہیں"
+                                                        },
+                                                        fontSize = 13.sp
+                                                    )
+
+                                                    Spacer(Modifier.height(8.dp))
+
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            expandedTeacherMenu = teacher.id
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        enabled = !saving
+                                                    ) {
+                                                        Text(
+                                                            currentClass?.className
+                                                                ?: "اسکول کی جماعت منتخب کریں"
+                                                        )
+                                                    }
+
+                                                    DropdownMenu(
+                                                        expanded = expandedTeacherMenu == teacher.id,
+                                                        onDismissRequest = {
+                                                            expandedTeacherMenu = null
+                                                        }
+                                                    ) {
+                                                        schoolClasses.forEach { schoolClass ->
+                                                            val sectionName =
+                                                                schoolSections.firstOrNull {
+                                                                    it.id == schoolClass.sectionId
+                                                                }?.sectionName ?: "شعبہ"
+
+                                                            DropdownMenuItem(
+                                                                text = {
+                                                                    Text(
+                                                                        "$sectionName - ${schoolClass.className}"
+                                                                    )
+                                                                },
+                                                                onClick = {
+                                                                    selectedClassByTeacher =
+                                                                        selectedClassByTeacher +
+                                                                        (teacher.id to schoolClass.id)
+
+                                                                    expandedTeacherMenu = null
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+
+                                                    Button(
+                                                        onClick = {
+                                                            saveTeacherClass(user)
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        enabled = !saving &&
+                                                            schoolClasses.isNotEmpty(),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = UsersGreen
+                                                        )
+                                                    ) {
+                                                        Text(
+                                                            if (saving) "محفوظ ہو رہا ہے..."
+                                                            else "استاد کی جماعت محفوظ کریں"
                                                         )
                                                     }
                                                 }
