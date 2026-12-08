@@ -277,23 +277,6 @@ fun SchoolScreen(
         }
     }
 
-    suspend fun loadClassData(classId: String) {
-        loading = true
-        try {
-            students = supabase.from("students")
-                .select {
-                    filter { eq("school_class_id", classId) }
-                }
-                .decodeList<SchoolStudentRow>()
-
-            loadAttendance()
-        } catch (e: Exception) {
-            message = "طلبہ کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
-        } finally {
-            loading = false
-        }
-    }
-
     suspend fun loadAttendance() {
         val firstDay = YearMonth.of(selectedYear, selectedMonth).atDay(1)
         val lastDay = YearMonth.of(selectedYear, selectedMonth).atEndOfMonth()
@@ -312,6 +295,24 @@ fun SchoolScreen(
 
         attendanceMarks = emptyMap()
     }
+
+    suspend fun loadClassData(classId: String) {
+        loading = true
+        try {
+            students = supabase.from("students")
+                .select {
+                    filter { eq("school_class_id", classId) }
+                }
+                .decodeList<SchoolStudentRow>()
+
+            loadAttendance()
+        } catch (e: Exception) {
+            message = "طلبہ کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
+        } finally {
+            loading = false
+        }
+    }
+
 
     LaunchedEffect(Unit) {
         loadSchoolData()
