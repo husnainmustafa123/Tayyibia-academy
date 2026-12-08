@@ -21,13 +21,11 @@ import androidx.compose.ui.unit.sp
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.time.LocalDate
+import java.time.YearMonth
 
 private val SchoolGreen = Color(0xFF00543F)
 private val SchoolCream = Color(0xFFFFF8E7)
@@ -125,6 +123,29 @@ private data class SchoolAssignmentInsert(
     val assignedBy: String
 )
 
+private val schoolMonths = listOf(
+    "جنوری", "فروری", "مارچ", "اپریل",
+    "مئی", "جون", "جولائی", "اگست",
+    "ستمبر", "اکتوبر", "نومبر", "دسمبر"
+)
+
+private val schoolYears = (2026..2040).toList()
+@Serializable
+private data class SchoolProfile(
+    val id: String,
+    val role: String,
+    @SerialName("is_active")
+    val isActive: Boolean = true
+)
+
+@Serializable
+private data class SchoolPermission(
+    @SerialName("permission_key")
+    val permissionKey: String,
+    @SerialName("is_allowed")
+    val isAllowed: Boolean
+)
+
 @Composable
 fun SchoolScreen(
     supabase: SupabaseClient,
@@ -134,45 +155,82 @@ fun SchoolScreen(
 
     var sections by remember { mutableStateOf(emptyList<SchoolSection>()) }
     var classes by remember { mutableStateOf(emptyList<SchoolClass>()) }
+    var students by remember { mutableStateOf(emptyList<SchoolStudentRow>()) }
+    var attendance by remember { mutableStateOf(emptyList<SchoolAttendanceRow>()) }
 
     var selectedSection by remember { mutableStateOf<SchoolSection?>(null) }
     var selectedClass by remember { mutableStateOf<SchoolClass?>(null) }
 
-    var students by remember { mutableStateOf(emptyList<SchoolStudentRow>()) }
-    var availableStudents by remember { mutableStateOf(emptyList<SchoolStudentRow>()) }
+    var role by remember { mutableStateOf("") }
+    var canManage by remember { mutableStateOf(false) }
+    var canMark by remember { mutableStateOf(false) }
 
-    var attendance by remember { mutableStateOf(emptyList<SchoolAttendanceRow>()) }
+    var selectedYear by remember { mutableIntStateOf(LocalDate.now().year.coerceIn(2026, 2040)) }
+    var selectedMonth by remember { mutableIntStateOf(LocalDate.now().monthValue) }
+    var selectedDay by remember { mutableIntStateOf(LocalDate.now().dayOfMonth) }
+
     var attendanceMarks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
-    var showAddClass by remember { mutableStateOf(false) }
-    var showAddStudent by remember { mutableStateOf(false) }
-    var showTeacherAssignment by remember { mutableStateOf(false) }
-
-    var attendanceMode by remember { mutableStateOf(false) }
-
-    var showSectionMenu by remember { mutableStateOf(false) }
-    var showClassMenu by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-
-    var renameTarget by remember { mutableStateOf("") }
-    var renameId by remember { mutableStateOf("") }
-    var renameText by remember { mutableStateOf("") }
-
-    var deleteTarget by remember { mutableStateOf("") }
-    var deleteId by remember { mutableStateOf("") }
-
-    var newClassName by remember { mutableStateOf("") }
-
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    val today = LocalDate.now().toString()
+    var showYearMenu by remember { mutableStateOf(false) }
+    var showMonthMenu by remember { mutableStateOf(false) }
+    var showDayMenu by remember { mutableStateOf(false) }
+
+    var attendanceMode by remember { mutableStateOf(false) }
+    var reportMode by remember { mutableStateOf(false) }
+
+    var showTeacherAssignment by remember { mutableStateOf(false) }
+    var showAddClass by remember { mutableStateOf(false) }
+    var showAddStudent by remember { mutableStateOf(false) }
+
+    val selectedDate = runCatching {
+        LocalDate.of(selectedYear, selectedMonth, selectedDay).toString()
+    }.getOrDefault(LocalDate.of(selectedYear, selectedMonth, 1).toString())
+
+    suspend fun loadUserAccess() {
+        val uid = supabase.auth.currentUserOrNull()?.id
+            ?: throw Exception("دوبارہ لاگ اِن کریں")
+
+        val profile = supabase.from("profiles")
+            .select {
+                filter { eq("id", uid) }
+            }
+            .decodeList<SchoolProfile>()
+            .firstOrNull() ?: throw Exception("صارف کا پروفائل نہیں ملا")
+
+        if (!profile.isActive) throw Exception("آپ کا اکاؤنٹ غیر فعال ہے")
+
+        role = profile.role
+
+        val permissions = supabase.from("user_permissions")
+            .select {
+                filter {
+                    eq("user_id", uid)
+                    eq("is_allowed", true)
+                }
+            }
+            .decodeList<SchoolPermission>()
+
+        canManage = role == "super_admin" ||
+            (role == "admin" && permissions.any {
+                it.permissionKey == "manage_school"
+            })
+
+        canMark = role == "super_admin" ||
+            canManage ||
+            (role == "teacher" && permissions.any {
+                it.permissionKey == "mark_school_attendance"
+            })
+    }
 
     suspend fun loadSchoolData() {
         loading = true
         try {
+            loadUserAccess()
+
             sections = supabase.from("school_sections")
                 .select()
                 .decodeList<SchoolSection>()
@@ -181,22 +239,45 @@ fun SchoolScreen(
                 .select()
                 .decodeList<SchoolClass>()
 
-            selectedSection?.let { old ->
-                selectedSection = sections.firstOrNull { it.id == old.id }
-            }
+            if (role == "teacher") {
+                if (!canMark) throw Exception("آپ کو اسکول حاضری کی اجازت نہیں")
 
-            selectedClass?.let { old ->
-                selectedClass = classes.firstOrNull { it.id == old.id }
-            }
+                val uid = supabase.auth.currentUserOrNull()?.id
+                    ?: throw Exception("لاگ اِن صارف نہیں ملا")
 
+                val teacher = supabase.from("teachers")
+                    .select {
+                        filter {
+                            eq("user_id", uid)
+                            eq("is_active", true)
+                        }
+                    }
+                    .decodeList<SchoolAssignmentTeacher>()
+                    .firstOrNull() ?: throw Exception("استاد کا ریکارڈ نہیں ملا")
+
+                val assignment = supabase.from("teacher_school_class_assignments")
+                    .select {
+                        filter { eq("teacher_id", teacher.id) }
+                    }
+                    .decodeList<SchoolAssignmentRow>()
+                    .firstOrNull() ?: throw Exception("آپ کو کوئی اسکول جماعت مقرر نہیں")
+
+                selectedClass = classes.firstOrNull {
+                    it.id == assignment.schoolClassId
+                } ?: throw Exception("مقررہ جماعت دستیاب نہیں")
+
+                selectedSection = sections.firstOrNull {
+                    it.id == selectedClass?.sectionId
+                }
+            }
         } catch (e: Exception) {
-            message = "اسکول کا ڈیٹا حاصل نہیں ہوا: ${e.message}"
+            message = e.message ?: "ڈیٹا حاصل نہیں ہو سکا"
         } finally {
             loading = false
         }
     }
 
-    suspend fun loadClassStudents(classId: String) {
+    suspend fun loadClassData(classId: String) {
         loading = true
         try {
             students = supabase.from("students")
@@ -205,19 +286,7 @@ fun SchoolScreen(
                 }
                 .decodeList<SchoolStudentRow>()
 
-            attendance = supabase.from("school_student_attendance")
-                .select {
-                    filter { eq("attendance_date", today) }
-                }
-                .decodeList<SchoolAttendanceRow>()
-                .filter { record ->
-                    students.any { it.id == record.studentId }
-                }
-
-            attendanceMarks = attendance.associate {
-                it.studentId to it.status
-            }
-
+            loadAttendance()
         } catch (e: Exception) {
             message = "طلبہ کا ریکارڈ حاصل نہیں ہوا: ${e.message}"
         } finally {
@@ -225,56 +294,34 @@ fun SchoolScreen(
         }
     }
 
-    suspend fun loadAvailableStudents() {
-        loading = true
-        try {
-            val all = supabase.from("students")
-                .select()
-                .decodeList<SchoolStudentRow>()
+    suspend fun loadAttendance() {
+        val firstDay = YearMonth.of(selectedYear, selectedMonth).atDay(1)
+        val lastDay = YearMonth.of(selectedYear, selectedMonth).atEndOfMonth()
 
-            availableStudents = all.filter {
-                it.schoolClassId.isNullOrBlank()
+        attendance = supabase.from("school_student_attendance")
+            .select {
+                filter {
+                    gte("attendance_date", firstDay.toString())
+                    lte("attendance_date", lastDay.toString())
+                }
+            }
+            .decodeList<SchoolAttendanceRow>()
+            .filter { record ->
+                students.any { it.id == record.studentId }
             }
 
-        } catch (e: Exception) {
-            message = "طلبہ کی فہرست حاصل نہیں ہوئی: ${e.message}"
-        } finally {
-            loading = false
-        }
-    }
-
-    fun openRenameSection(section: SchoolSection) {
-        renameTarget = "section"
-        renameId = section.id
-        renameText = section.sectionName
-        showRenameDialog = true
-        showSectionMenu = false
-    }
-
-    fun openRenameClass(schoolClass: SchoolClass) {
-        renameTarget = "class"
-        renameId = schoolClass.id
-        renameText = schoolClass.className
-        showRenameDialog = true
-        showClassMenu = false
-    }
-
-    fun openDeleteSection(section: SchoolSection) {
-        deleteTarget = "section"
-        deleteId = section.id
-        showDeleteDialog = true
-        showSectionMenu = false
-    }
-
-    fun openDeleteClass(schoolClass: SchoolClass) {
-        deleteTarget = "class"
-        deleteId = schoolClass.id
-        showDeleteDialog = true
-        showClassMenu = false
+        attendanceMarks = emptyMap()
     }
 
     LaunchedEffect(Unit) {
         loadSchoolData()
+    }
+
+    LaunchedEffect(selectedYear, selectedMonth, selectedDay, selectedClass?.id) {
+        if (selectedClass != null && students.isNotEmpty()) {
+            runCatching { loadAttendance() }
+                .onFailure { message = "حاضری حاصل نہیں ہوئی: ${it.message}" }
+        }
     }
 
     CompositionLocalProvider(
@@ -290,23 +337,20 @@ fun SchoolScreen(
                     .padding(16.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     TextButton(
                         onClick = {
                             when {
+                                reportMode -> reportMode = false
                                 attendanceMode -> attendanceMode = false
-
+                                role == "teacher" -> onBack()
                                 selectedClass != null -> {
                                     selectedClass = null
                                     students = emptyList()
                                 }
-
-                                selectedSection != null -> {
-                                    selectedSection = null
-                                }
-
+                                selectedSection != null -> selectedSection = null
                                 else -> onBack()
                             }
                         }
@@ -317,13 +361,10 @@ fun SchoolScreen(
                     Spacer(Modifier.weight(1f))
 
                     Text(
-                        when {
-                            attendanceMode -> "اسکول کی حاضری"
-                            selectedClass != null -> selectedClass!!.className
-                            selectedSection != null -> selectedSection!!.sectionName
-                            else -> "اسکول"
-                        },
-                        fontSize = 23.sp,
+                        if (reportMode) "ماہانہ رپورٹ"
+                        else if (attendanceMode) "اسکول کی حاضری"
+                        else selectedClass?.className ?: "اسکول",
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
                         color = SchoolGreen
                     )
@@ -331,8 +372,8 @@ fun SchoolScreen(
 
                 if (loading) {
                     CircularProgressIndicator(
-                        color = SchoolGreen,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                        color = SchoolGreen
                     )
                 }
 
@@ -343,810 +384,245 @@ fun SchoolScreen(
                     }
                 }
 
-                // مرکزی اسکول صفحہ
-                if (selectedSection == null) {
-
-                    Button(
-                        onClick = {
-                            showTeacherAssignment = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SchoolGreen
-                        )
-                    ) {
-                        Text("استاد کو اسکول جماعت مقرر کریں")
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Text(
-                        "اسکول کے شعبہ جات",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SchoolGreen
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(sections, key = { it.id }) { section ->
-
-                            val sectionClasses = classes.filter {
-                                it.sectionId == section.id
-                            }
-
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Column(Modifier.padding(18.dp)) {
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            section.sectionName,
-                                            fontSize = 24.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SchoolGreen,
-                                            modifier = Modifier.weight(1f)
-                                        )
-
-                                        TextButton(
-                                            onClick = {
-                                                selectedSection = section
-                                                showSectionMenu = true
-                                            }
-                                        ) {
-                                            Text("انتظام")
-                                        }
+                // سال اور مہینہ
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { showYearMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("سال: $selectedYear")
+                        }
+                        DropdownMenu(
+                            expanded = showYearMenu,
+                            onDismissRequest = { showYearMenu = false }
+                        ) {
+                            schoolYears.forEach { year ->
+                                DropdownMenuItem(
+                                    text = { Text(year.toString()) },
+                                    onClick = {
+                                        selectedYear = year
+                                        selectedDay = 1
+                                        showYearMenu = false
                                     }
-
-                                    Text("کل کلاسیں: ${sectionClasses.size}")
-
-                                    Spacer(Modifier.height(8.dp))
-
-                                    sectionClasses.forEach { schoolClass ->
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                "• ${schoolClass.className}",
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clickable {
-                                                        selectedSection = section
-                                                        selectedClass = schoolClass
-                                                        scope.launch {
-                                                            loadClassStudents(schoolClass.id)
-                                                        }
-                                                    }
-                                                    .padding(vertical = 8.dp),
-                                                fontSize = 17.sp
-                                            )
-
-                                            TextButton(
-                                                onClick = {
-                                                    selectedSection = section
-                                                    selectedClass = schoolClass
-                                                    showClassMenu = true
-                                                }
-                                            ) {
-                                                Text("انتظام")
-                                            }
-                                        }
-                                    }
-
-                                    Button(
-                                        onClick = {
-                                            selectedSection = section
-                                            newClassName = ""
-                                            showAddClass = true
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = SchoolGreen
-                                        )
-                                    ) {
-                                        Text("اس شعبے میں کلاس شامل کریں")
-                                    }
-                                }
+                                )
                             }
                         }
                     }
 
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { showMonthMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(schoolMonths[selectedMonth - 1])
+                        }
+                        DropdownMenu(
+                            expanded = showMonthMenu,
+                            onDismissRequest = { showMonthMenu = false }
+                        ) {
+                            schoolMonths.forEachIndexed { index, month ->
+                                DropdownMenuItem(
+                                    text = { Text(month) },
+                                    onClick = {
+                                        selectedMonth = index + 1
+                                        selectedDay = 1
+                                        showMonthMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Box {
                     OutlinedButton(
-                        onClick = {
-                            scope.launch { loadSchoolData() }
-                        },
+                        onClick = { showDayMenu = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("دوبارہ لوڈ کریں")
+                        Text("تاریخ: $selectedDate")
+                    }
+
+                    DropdownMenu(
+                        expanded = showDayMenu,
+                        onDismissRequest = { showDayMenu = false }
+                    ) {
+                        (1..YearMonth.of(selectedYear, selectedMonth).lengthOfMonth())
+                            .forEach { day ->
+                                DropdownMenuItem(
+                                    text = { Text(day.toString()) },
+                                    onClick = {
+                                        selectedDay = day
+                                        showDayMenu = false
+                                    }
+                                )
+                            }
                     }
                 }
 
-                // شعبے کے اندر کلاسیں
-                else if (selectedClass == null) {
-
-                    val section = selectedSection!!
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            section.sectionName,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SchoolGreen,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        TextButton(
-                            onClick = { showSectionMenu = true }
+                if (selectedClass == null && role != "teacher") {
+                    if (canManage) {
+                        Button(
+                            onClick = { showTeacherAssignment = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SchoolGreen
+                            )
                         ) {
-                            Text("شعبے کا انتظام")
+                            Text("استاد کو اسکول جماعت مقرر کریں")
                         }
                     }
 
-                    val sectionClasses = classes.filter {
-                        it.sectionId == section.id
-                    }
-
-                    LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(sectionClasses, key = { it.id }) { schoolClass ->
-
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(sections, key = { it.id }) { section ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 5.dp)
+                                    .clickable { selectedSection = section },
                                 colors = CardDefaults.cardColors(
                                     containerColor = Color.White
                                 )
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable {
-                                                selectedClass = schoolClass
-                                                scope.launch {
-                                                    loadClassStudents(schoolClass.id)
-                                                }
-                                            }
-                                    ) {
-                                        Text(
-                                            schoolClass.className,
-                                            fontSize = 21.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SchoolGreen
-                                        )
-
-                                        Text("کلاس کھولنے کے لیے یہاں دبائیں")
-                                    }
-
-                                    TextButton(
-                                        onClick = {
-                                            selectedClass = schoolClass
-                                            showClassMenu = true
-                                        }
-                                    ) {
-                                        Text("انتظام")
-                                    }
-                                }
+                                Text(
+                                    section.sectionName,
+                                    modifier = Modifier.padding(18.dp),
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SchoolGreen
+                                )
                             }
                         }
                     }
-
-                    Button(
-                        onClick = {
-                            newClassName = ""
-                            showAddClass = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SchoolGreen
-                        )
-                    ) {
-                        Text("+ نئی کلاس شامل کریں")
-                    }
-                }
-
-                // کلاس کے طلبہ
-                else if (!attendanceMode) {
-
+                } else if (selectedClass == null) {
+                    Text("آپ کی مقررہ جماعت دستیاب نہیں")
+                } else {
                     Text(
-                        "کلاس: ${selectedClass!!.className}",
-                        fontSize = 21.sp,
+                        "جماعت: ${selectedClass!!.className}",
                         fontWeight = FontWeight.Bold,
                         color = SchoolGreen
                     )
 
-                    Text("کل طلبہ: ${students.size}")
-
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                loadAvailableStudents()
-                                showAddStudent = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SchoolGreen
-                        )
-                    ) {
-                        Text("+ پہلے سے موجود طالب علم شامل کریں")
+                    if (canManage && !attendanceMode && !reportMode) {
+                        Button(
+                            onClick = { showAddStudent = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("طالب علم شامل کریں")
+                        }
                     }
 
-                    Button(
-                        onClick = {
-                            attendanceMode = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF6546A5)
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("اسکول کی حاضری لگائیں")
+                        Button(
+                            onClick = {
+                                attendanceMode = true
+                                reportMode = false
+                                scope.launch {
+                                    loadClassData(selectedClass!!.id)
+                                }
+                            },
+                            enabled = canMark,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("حاضری")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                reportMode = true
+                                attendanceMode = false
+                                scope.launch {
+                                    loadClassData(selectedClass!!.id)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("ماہانہ رپورٹ")
+                        }
                     }
 
-                    LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(students, key = { it.id }) { student ->
+                    if (reportMode) {
+                        val monthRecords = attendance.filter {
+                            it.attendanceDate.startsWith(
+                                "%04d-%02d".format(selectedYear, selectedMonth)
+                            )
+                        }
 
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 5.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.White
-                                )
-                            ) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(
-                                        student.fullName,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SchoolGreen
-                                    )
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(students, key = { it.id }) { student ->
+                                val records = monthRecords.filter {
+                                    it.studentId == student.id
+                                }
 
-                                    Text(
-                                        "رول نمبر: ${student.rollNumber ?: "درج نہیں"}"
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = Color.White
                                     )
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(
+                                            student.fullName,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text("رول نمبر: ${student.rollNumber ?: "درج نہیں"}")
+                                        Text("حاضر: ${records.count { it.status == "حاضر" }}")
+                                        Text("غیر حاضر: ${records.count { it.status == "غیر حاضر" }}")
+                                        Text("چھٹی: ${records.count { it.status == "چھٹی" }}")
+                                    }
                                 }
                             }
                         }
-                    }
-                }
+                    } else {
+                        Text("منتخب تاریخ: $selectedDate")
+                        Text(
+                            "محفوظ شدہ حاضری تبدیل نہیں ہو سکتی۔",
+                            color = Color.Red
+                        )
 
-                // اسکول حاضری
-                else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(students, key = { it.id }) { student ->
+                                val saved = attendance.firstOrNull {
+                                    it.studentId == student.id &&
+                                        it.attendanceDate == selectedDate
+                                }
 
-                    Text("تاریخ: $today", color = SchoolGreen)
+                                val chosen = saved?.status ?: attendanceMarks[student.id]
 
-                    Text(
-                        "محفوظ شدہ حاضری تبدیل نہیں ہو سکے گی۔",
-                        color = Color.Red
-                    )
-
-                    LazyColumn(modifier = Modifier.weight(1f)) {
-                        items(students, key = { it.id }) { student ->
-
-                            val savedStatus = attendance.find {
-                                it.studentId == student.id
-                            }?.status
-
-                            val selectedStatus =
-                                savedStatus ?: attendanceMarks[student.id]
-
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 5.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.White
-                                )
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-
-                                    Text(
-                                        student.fullName,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SchoolGreen
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = Color.White
                                     )
-
-                                    Text(
-                                        "رول نمبر: ${student.rollNumber ?: "درج نہیں"}"
-                                    )
-
-                                    if (savedStatus != null) {
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
                                         Text(
-                                            "محفوظ شدہ حاضری: $savedStatus",
+                                            student.fullName,
+                                            fontWeight = FontWeight.Bold,
                                             color = SchoolGreen
                                         )
-                                    } else {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            listOf("حاضر", "غیر حاضر", "چھٹی")
-                                                .forEach { status ->
+                                        Text("رول نمبر: ${student.rollNumber ?: "درج نہیں"}")
 
-                                                    FilterChip(
-                                                        selected = selectedStatus == status,
-                                                        onClick = {
-                                                            attendanceMarks =
-                                                                attendanceMarks +
-                                                                    (student.id to status)
-                                                        },
-                                                        label = { Text(status) }
-                                                    )
-                                                }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                saving = true
-
-                                try {
-                                    val markerId = supabase.auth
-                                        .currentUserOrNull()?.id
-                                        ?: throw Exception("لاگ اِن صارف نہیں ملا")
-
-                                    val newRecords = students.mapNotNull { student ->
-
-                                        val status = attendanceMarks[student.id]
-
-                                        if (
-                                            status != null &&
-                                            attendance.none {
-                                                it.studentId == student.id
-                                            }
-                                        ) {
-                                            SchoolAttendanceInsert(
-                                                studentId = student.id,
-                                                attendanceDate = today,
-                                                status = status,
-                                                markedBy = markerId
-                                            )
-                                        } else {
-                                            null
-                                        }
-                                    }
-
-                                    if (newRecords.isEmpty()) {
-                                        message = "نئی حاضری منتخب کریں"
-                                    } else {
-                                        supabase.from("school_student_attendance")
-                                            .insert(newRecords)
-
-                                        loadClassStudents(selectedClass!!.id)
-
-                                        message = "اسکول کی حاضری محفوظ ہوگئی"
-                                    }
-
-                                } catch (e: Exception) {
-                                    message = "حاضری محفوظ نہیں ہوئی: ${e.message}"
-                                } finally {
-                                    saving = false
-                                }
-                            }
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SchoolGreen
-                        )
-                    ) {
-                        Text(
-                            if (saving) "محفوظ ہو رہی ہے..."
-                            else "حاضری محفوظ کریں"
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // شعبہ انتظام
-    if (showSectionMenu && selectedSection != null) {
-        AlertDialog(
-            onDismissRequest = { showSectionMenu = false },
-            title = { Text("شعبے کا انتظام") },
-            text = { Text("شعبہ: ${selectedSection!!.sectionName}") },
-            confirmButton = {
-                TextButton(
-                    onClick = { openRenameSection(selectedSection!!) }
-                ) {
-                    Text("نام تبدیل کریں")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = { openDeleteSection(selectedSection!!) }
-                    ) {
-                        Text("حذف کریں")
-                    }
-
-                    TextButton(
-                        onClick = { showSectionMenu = false }
-                    ) {
-                        Text("بند کریں")
-                    }
-                }
-            }
-        )
-    }
-
-    // کلاس انتظام
-    if (showClassMenu && selectedClass != null) {
-        AlertDialog(
-            onDismissRequest = { showClassMenu = false },
-            title = { Text("کلاس کا انتظام") },
-            text = { Text("کلاس: ${selectedClass!!.className}") },
-            confirmButton = {
-                TextButton(
-                    onClick = { openRenameClass(selectedClass!!) }
-                ) {
-                    Text("نام تبدیل کریں")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = { openDeleteClass(selectedClass!!) }
-                    ) {
-                        Text("حذف کریں")
-                    }
-
-                    TextButton(
-                        onClick = { showClassMenu = false }
-                    ) {
-                        Text("بند کریں")
-                    }
-                }
-            }
-        )
-    }
-
-    // نام تبدیل کرنا
-    if (showRenameDialog) {
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = {
-                Text(
-                    if (renameTarget == "section") {
-                        "شعبے کا نام تبدیل کریں"
-                    } else {
-                        "کلاس کا نام تبدیل کریں"
-                    }
-                )
-            },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    label = { Text("نیا نام") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = renameText.isNotBlank() && !saving,
-                    onClick = {
-                        scope.launch {
-                            saving = true
-
-                            try {
-                                if (renameTarget == "section") {
-                                    supabase.from("school_sections").update({
-                                        set("section_name", renameText.trim())
-                                    }) {
-                                        filter { eq("id", renameId) }
-                                    }
-                                } else {
-                                    supabase.from("school_classes").update({
-                                        set("class_name", renameText.trim())
-                                    }) {
-                                        filter { eq("id", renameId) }
-                                    }
-                                }
-
-                                showRenameDialog = false
-                                loadSchoolData()
-                                message = "نام کامیابی سے تبدیل ہوگیا"
-
-                            } catch (e: Exception) {
-                                message = "نام تبدیل نہیں ہوا: ${e.message}"
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("محفوظ کریں")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showRenameDialog = false }
-                ) {
-                    Text("منسوخ")
-                }
-            }
-        )
-    }
-
-    // حذف کرنے کی تصدیق
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("حذف کرنے کی تصدیق") },
-            text = {
-                Text(
-                    if (deleteTarget == "section") {
-                        "کیا آپ یہ شعبہ حذف کرنا چاہتے ہیں؟ اس میں کلاسیں موجود ہوں تو حذف نہیں ہوگا۔"
-                    } else {
-                        "کیا آپ یہ کلاس حذف کرنا چاہتے ہیں؟ اس میں طلبہ موجود ہوں تو حذف نہیں ہوگی۔"
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !saving,
-                    onClick = {
-                        scope.launch {
-                            saving = true
-
-                            try {
-                                if (deleteTarget == "section") {
-
-                                    val sectionClasses = classes.filter {
-                                        it.sectionId == deleteId
-                                    }
-
-                                    if (sectionClasses.isNotEmpty()) {
-                                        throw Exception(
-                                            "اس شعبے میں کلاسیں موجود ہیں۔ پہلے کلاسیں منتقل یا حذف کریں۔"
-                                        )
-                                    }
-
-                                    supabase.from("school_sections").delete {
-                                        filter { eq("id", deleteId) }
-                                    }
-
-                                    selectedSection = null
-
-                                } else {
-
-                                    val assignedStudents = supabase
-                                        .from("students")
-                                        .select {
-                                            filter {
-                                                eq("school_class_id", deleteId)
-                                            }
-                                        }
-                                        .decodeList<SchoolStudentId>()
-
-                                    if (assignedStudents.isNotEmpty()) {
-                                        throw Exception(
-                                            "اس کلاس میں طلبہ موجود ہیں۔ پہلے طلبہ دوسری کلاس میں منتقل کریں۔"
-                                        )
-                                    }
-
-                                    supabase.from("school_classes").delete {
-                                        filter { eq("id", deleteId) }
-                                    }
-
-                                    selectedClass = null
-                                    students = emptyList()
-                                }
-
-                                showDeleteDialog = false
-                                loadSchoolData()
-                                message = "حذف کامیابی سے مکمل ہوگیا"
-
-                            } catch (e: Exception) {
-                                message = e.message ?: "حذف نہیں ہو سکا"
-                                showDeleteDialog = false
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("ہاں، حذف کریں")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteDialog = false }
-                ) {
-                    Text("واپس")
-                }
-            }
-        )
-    }
-
-    // نئی کلاس
-    if (showAddClass && selectedSection != null) {
-        AlertDialog(
-            onDismissRequest = { showAddClass = false },
-            title = { Text("نئی کلاس شامل کریں") },
-            text = {
-                Column {
-                    Text("شعبہ: ${selectedSection!!.sectionName}")
-
-                    OutlinedTextField(
-                        value = newClassName,
-                        onValueChange = { newClassName = it },
-                        label = { Text("کلاس کا نام") },
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = newClassName.isNotBlank() && !saving,
-                    onClick = {
-                        scope.launch {
-                            saving = true
-
-                            try {
-                                val section = selectedSection!!
-
-                                val exists = classes.any {
-                                    it.sectionId == section.id &&
-                                        it.className.equals(
-                                            newClassName.trim(),
-                                            ignoreCase = true
-                                        )
-                                }
-
-                                if (exists) {
-                                    throw Exception("یہ کلاس پہلے سے موجود ہے")
-                                }
-
-                                supabase.from("school_classes").insert(
-                                    SchoolClassInsert(
-                                        sectionId = section.id,
-                                        className = newClassName.trim()
-                                    )
-                                )
-
-                                showAddClass = false
-                                loadSchoolData()
-                                message = "کلاس شامل ہوگئی"
-
-                            } catch (e: Exception) {
-                                message = "کلاس شامل نہیں ہوئی: ${e.message}"
-                            } finally {
-                                saving = false
-                            }
-                        }
-                    }
-                ) {
-                    Text("محفوظ کریں")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showAddClass = false }
-                ) {
-                    Text("منسوخ")
-                }
-            }
-        )
-    }
-
-    // موجودہ طالب علم شامل کرنا
-    if (showAddStudent && selectedClass != null) {
-        AlertDialog(
-            onDismissRequest = { showAddStudent = false },
-            title = { Text("موجودہ طالب علم شامل کریں") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    Text("موجودہ طالب علم منتخب کریں۔ نیا ریکارڈ نہیں بنے گا۔")
-
-                    if (availableStudents.isEmpty()) {
-                        Text("کوئی غیر منسلک طالب علم موجود نہیں")
-                    }
-
-                    availableStudents.forEach { student ->
-
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable {
-                                    scope.launch {
-                                        saving = true
-
-                                        try {
-                                            supabase.from("students").update({
-                                                set(
-                                                    "school_class_id",
-                                                    selectedClass!!.id
-                                                )
-                                            }) {
-                                                filter { eq("id", student.id) }
-                                            }
-
-                                            showAddStudent = false
-                                            loadClassStudents(selectedClass!!.id)
-
-                                            message = "طالب علم اسکول کلاس میں شامل ہوگیا"
-
-                                        } catch (e: Exception) {
-                                            message = "شامل نہیں ہوا: ${e.message}"
-                                        } finally {
-                                            saving = false
-                                        }
-                                    }
-                                },
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color.White
-                            )
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(
-                                    student.fullName,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text("رول نمبر: ${student.rollNumber ?: "درج نہیں"}")
-                                Text("شامل کرنے کے لیے دبائیں")
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { showAddStudent = false }
-                ) {
-                    Text("بند کریں")
-                }
-            }
-        )
-    }
-
-    // استاد کو اسکول جماعت مقرر کرنے کا ڈائیلاگ
-    if (showTeacherAssignment) {
-        SchoolTeacherAssignmentDialogV2(
-            supabase = supabase,
-            onDismiss = {
-                showTeacherAssignment = false
-            }
-        )
-    }
-}
-
-// استاد کی اسکول جماعت مقرر کرنے کا مکمل ڈائیلاگ
+                                        if (saved != null) {
+                                            Text("محفوظ شدہ حاضری: ${saved.status}")
+                                        } else if (canMark) {
+                                            Row {
+                                                listOf("حاضر", "غیر حاضر", "چھٹی")
+                                                    .forEach { status ->
+                                                        FilterChip(
+                                                            selected = chosen == status,
+                             
 @Composable
 private fun SchoolTeacherAssignmentDialogV2(
     supabase: SupabaseClient,
@@ -1157,15 +633,12 @@ private fun SchoolTeacherAssignmentDialogV2(
     var teachers by remember {
         mutableStateOf(emptyList<SchoolAssignmentTeacher>())
     }
-
     var sections by remember {
         mutableStateOf(emptyList<SchoolSection>())
     }
-
     var classes by remember {
         mutableStateOf(emptyList<SchoolClass>())
     }
-
     var assignments by remember {
         mutableStateOf(emptyList<SchoolAssignmentRow>())
     }
@@ -1173,11 +646,9 @@ private fun SchoolTeacherAssignmentDialogV2(
     var selectedTeacher by remember {
         mutableStateOf<SchoolAssignmentTeacher?>(null)
     }
-
     var selectedSection by remember {
         mutableStateOf<SchoolSection?>(null)
     }
-
     var selectedClass by remember {
         mutableStateOf<SchoolClass?>(null)
     }
@@ -1191,73 +662,60 @@ private fun SchoolTeacherAssignmentDialogV2(
     var allowed by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    val currentUserId = supabase.auth.currentUserOrNull()?.id
+    suspend fun loadData() {
+        loading = true
+        try {
+            val uid = supabase.auth.currentUserOrNull()?.id
+                ?: throw Exception("دوبارہ لاگ اِن کریں")
 
-    fun loadData() {
-        scope.launch {
-            loading = true
-            message = ""
-
-            try {
-                val uid = currentUserId
-                    ?: throw Exception("دوبارہ لاگ اِن کریں")
-
-                val profile = supabase.from("profiles")
-                    .select {
-                        filter { eq("id", uid) }
-                    }
-                    .decodeList<AppUser>()
-                    .firstOrNull()
-                    ?: throw Exception("صارف کا پروفائل نہیں ملا")
-
-                val hasPermission = supabase.from("user_permissions")
-                    .select {
-                        filter {
-                            eq("user_id", uid)
-                            eq("permission_key", "assign_school_class")
-                            eq("is_allowed", true)
-                        }
-                    }
-                    .decodeList<UserPermissionRow>()
-                    .isNotEmpty()
-
-                allowed = profile.isActive &&
-                    (
-                        profile.role == "super_admin" ||
-                            (profile.role == "admin" && hasPermission)
-                        )
-
-                if (!allowed) {
-                    throw Exception(
-                        "آپ کو استاد کی جماعت مقرر کرنے کی اجازت نہیں"
-                    )
+            val profile = supabase.from("profiles")
+                .select {
+                    filter { eq("id", uid) }
                 }
+                .decodeList<SchoolProfile>()
+                .firstOrNull() ?: throw Exception("پروفائل نہیں ملا")
 
-                teachers = supabase.from("teachers")
-                    .select()
-                    .decodeList<SchoolAssignmentTeacher>()
-                    .filter {
-                        it.isActive && it.userId != null
+            val permissions = supabase.from("user_permissions")
+                .select {
+                    filter {
+                        eq("user_id", uid)
+                        eq("permission_key", "assign_school_class")
+                        eq("is_allowed", true)
                     }
+                }
+                .decodeList<SchoolPermission>()
 
-                sections = supabase.from("school_sections")
-                    .select()
-                    .decodeList<SchoolSection>()
+            allowed = profile.isActive &&
+                (
+                    profile.role == "super_admin" ||
+                    (profile.role == "admin" && permissions.isNotEmpty())
+                )
 
-                classes = supabase.from("school_classes")
-                    .select()
-                    .decodeList<SchoolClass>()
-
-                assignments = supabase
-                    .from("teacher_school_class_assignments")
-                    .select()
-                    .decodeList<SchoolAssignmentRow>()
-
-            } catch (e: Exception) {
-                message = e.message ?: "ریکارڈ حاصل نہیں ہو سکا"
-            } finally {
-                loading = false
+            if (!allowed) {
+                throw Exception("آپ کو استاد کی جماعت مقرر کرنے کی اجازت نہیں")
             }
+
+            teachers = supabase.from("teachers")
+                .select()
+                .decodeList<SchoolAssignmentTeacher>()
+                .filter { it.isActive && it.userId != null }
+
+            sections = supabase.from("school_sections")
+                .select()
+                .decodeList<SchoolSection>()
+
+            classes = supabase.from("school_classes")
+                .select()
+                .decodeList<SchoolClass>()
+
+            assignments = supabase.from("teacher_school_class_assignments")
+                .select()
+                .decodeList<SchoolAssignmentRow>()
+
+        } catch (e: Exception) {
+            message = e.message ?: "ڈیٹا حاصل نہیں ہوا"
+        } finally {
+            loading = false
         }
     }
 
@@ -1280,36 +738,22 @@ private fun SchoolTeacherAssignmentDialogV2(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 540.dp)
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 if (loading) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = SchoolGreen)
-                    }
+                    CircularProgressIndicator(color = SchoolGreen)
                 } else if (!allowed) {
-                    Text(
-                        message.ifBlank { "آپ کو اجازت حاصل نہیں" },
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    Text(message, color = Color.Red)
                 } else {
-
-                    Text(
-                        "استاد منتخب کریں",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("استاد منتخب کریں")
 
                     Box {
                         OutlinedButton(
                             onClick = { teacherMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                selectedTeacher?.fullName
-                                    ?: "استاد منتخب کریں"
-                            )
+                            Text(selectedTeacher?.fullName ?: "استاد منتخب کریں")
                         }
 
                         DropdownMenu(
@@ -1341,21 +785,14 @@ private fun SchoolTeacherAssignmentDialogV2(
                     }
 
                     Spacer(Modifier.height(10.dp))
-
-                    Text(
-                        "اسکول کا شعبہ",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("شعبہ منتخب کریں")
 
                     Box {
                         OutlinedButton(
                             onClick = { sectionMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                selectedSection?.sectionName
-                                    ?: "شعبہ منتخب کریں"
-                            )
+                            Text(selectedSection?.sectionName ?: "شعبہ منتخب کریں")
                         }
 
                         DropdownMenu(
@@ -1376,122 +813,72 @@ private fun SchoolTeacherAssignmentDialogV2(
                     }
 
                     Spacer(Modifier.height(10.dp))
-
-                    Text(
-                        "اسکول کی جماعت",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("جماعت منتخب کریں")
 
                     Box {
                         OutlinedButton(
                             onClick = {
-                                if (selectedSection != null) {
-                                    classMenu = true
-                                }
+                                if (selectedSection != null) classMenu = true
                             },
                             enabled = selectedSection != null,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                selectedClass?.className
-                                    ?: "جماعت منتخب کریں"
-                            )
+                            Text(selectedClass?.className ?: "جماعت منتخب کریں")
                         }
 
                         DropdownMenu(
                             expanded = classMenu,
                             onDismissRequest = { classMenu = false }
                         ) {
-                            classes
-                                .filter {
-                                    it.sectionId == selectedSection?.id
-                                }
-                                .forEach { schoolClass ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(schoolClass.className)
-                                        },
-                                        onClick = {
-                                            selectedClass = schoolClass
-                                            classMenu = false
-                                        }
-                                    )
-                                }
+                            classes.filter {
+                                it.sectionId == selectedSection?.id
+                            }.forEach { schoolClass ->
+                                DropdownMenuItem(
+                                    text = { Text(schoolClass.className) },
+                                    onClick = {
+                                        selectedClass = schoolClass
+                                        classMenu = false
+                                    }
+                                )
+                            }
                         }
                     }
 
                     Spacer(Modifier.height(12.dp))
 
-                    val currentAssignment = assignments.firstOrNull {
-                        it.teacherId == selectedTeacher?.id
-                    }
-
-                    if (selectedTeacher != null) {
-                        Text(
-                            if (currentAssignment != null) {
-                                "اس استاد کو پہلے سے ایک جماعت مقرر ہے۔ نئی جماعت منتخب کرکے تبدیل کر سکتے ہیں۔"
-                            } else {
-                                "اس استاد کو ابھی کوئی اسکول جماعت مقرر نہیں۔"
-                            },
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
                     Text(
-                        "موجودہ تفویضات",
+                        "موجودہ استاد کی تفویضات",
                         fontWeight = FontWeight.Bold,
                         color = SchoolGreen
                     )
 
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 130.dp)
-                    ) {
-                        items(assignments, key = { it.id }) { assignment ->
+                    assignments.forEach { assignment ->
+                        val teacher = teachers.firstOrNull {
+                            it.id == assignment.teacherId
+                        }
+                        val schoolClass = classes.firstOrNull {
+                            it.id == assignment.schoolClassId
+                        }
 
-                            val teacher = teachers.firstOrNull {
-                                it.id == assignment.teacherId
-                            }
-
-                            val schoolClass = classes.firstOrNull {
-                                it.id == assignment.schoolClassId
-                            }
-
-                            if (teacher != null) {
-                                Text(
-                                    "${teacher.fullName} — ${schoolClass?.className ?: "جماعت دستیاب نہیں"}",
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(vertical = 3.dp)
-                                )
-                            }
+                        if (teacher != null) {
+                            Text(
+                                "${teacher.fullName} — ${schoolClass?.className ?: "نامعلوم جماعت"}",
+                                fontSize = 13.sp
+                            )
                         }
                     }
-                }
 
-                if (message.isNotBlank() && allowed) {
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        message,
-                        color = if (message.contains("محفوظ")) {
-                            SchoolGreen
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                        fontSize = 12.sp
-                    )
+                    if (message.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(message, color = Color.Red)
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = allowed &&
-                    !loading &&
-                    !saving &&
-                    selectedTeacher != null &&
-                    selectedClass != null,
+                enabled = allowed && !loading && !saving &&
+                    selectedTeacher != null && selectedClass != null,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SchoolGreen
                 ),
@@ -1501,7 +888,7 @@ private fun SchoolTeacherAssignmentDialogV2(
                         message = ""
 
                         try {
-                            val uid = currentUserId
+                            val uid = supabase.auth.currentUserOrNull()?.id
                                 ?: throw Exception("دوبارہ لاگ اِن کریں")
 
                             val teacher = selectedTeacher!!
@@ -1512,46 +899,36 @@ private fun SchoolTeacherAssignmentDialogV2(
                             }
 
                             if (existing != null) {
-                                supabase.from(
-                                    "teacher_school_class_assignments"
-                                ).update({
-                                    set(
-                                        "school_class_id",
-                                        schoolClass.id
-                                    )
-                                    set("assigned_by", uid)
-                                }) {
-                                    filter {
-                                        eq("id", existing.id)
+                                supabase.from("teacher_school_class_assignments")
+                                    .update({
+                                        set("school_class_id", schoolClass.id)
+                                        set("assigned_by", uid)
+                                    }) {
+                                        filter { eq("id", existing.id) }
                                     }
-                                }
                             } else {
-                                supabase.from(
-                                    "teacher_school_class_assignments"
-                                ).insert(
-                                    SchoolAssignmentInsert(
-                                        teacherId = teacher.id,
-                                        schoolClassId = schoolClass.id,
-                                        assignedBy = uid
+                                supabase.from("teacher_school_class_assignments")
+                                    .insert(
+                                        SchoolAssignmentInsert(
+                                            teacherId = teacher.id,
+                                            schoolClassId = schoolClass.id,
+                                            assignedBy = uid
+                                        )
                                     )
-                                )
                             }
 
-                            message = "جماعت کامیابی سے محفوظ ہوگئی"
+                            message = "جماعت محفوظ ہوگئی"
                             loadData()
 
                         } catch (e: Exception) {
-                            message = "جماعت محفوظ نہیں ہوئی: ${e.message}"
+                            message = "محفوظ نہیں ہوئی: ${e.message}"
                         } finally {
                             saving = false
                         }
                     }
                 }
             ) {
-                Text(
-                    if (saving) "محفوظ ہو رہا ہے..."
-                    else "جماعت مقرر / تبدیل کریں"
-                )
+                Text(if (saving) "محفوظ ہو رہا ہے..." else "جماعت مقرر کریں")
             }
         },
         dismissButton = {
