@@ -1,3 +1,4 @@
+
 package com.tayyibia.academy
 
 import androidx.compose.foundation.layout.*
@@ -85,9 +86,11 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
     fun loadUsers() {
         if (!hasAccess) return
+
         scope.launch {
             loading = true
             message = ""
+
             try {
                 val result = withContext(Dispatchers.IO) {
                     val userList = supabase.from("profiles")
@@ -104,9 +107,11 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
                     Triple(userList, catalog, permissionRows)
                 }
+
                 users = result.first
                 permissionCatalog = result.second
                 permissionsByUser = result.third.groupBy { it.userId }
+
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
             } finally {
@@ -140,12 +145,9 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 currentProfile.role == "super_admin"
 
             if (!hasAccess) {
-                message = if (currentProfile == null || !currentProfile.isActive) {
-                    "آپ کا اکاؤنٹ فعال نہیں ہے"
-                } else {
-                    "صارفین اور اجازتوں کی اسکرین صرف مرکزی منتظم کے لیے ہے"
-                }
+                message = "صارفین اور اجازتوں کی اسکرین صرف مرکزی منتظم کے لیے ہے"
             }
+
         } catch (e: Exception) {
             message = "اجازت چیک نہیں ہو سکی: ${e.message}"
             hasAccess = false
@@ -161,6 +163,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
             message = "صرف مرکزی منتظم نیا صارف بنا سکتا ہے"
             return
         }
+
         if (fullName.isBlank() || email.isBlank() || password.length < 8) {
             message = "نام، ای میل اور کم از کم 8 حروف کا پاس ورڈ درج کریں"
             return
@@ -169,6 +172,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
         scope.launch {
             saving = true
             message = ""
+
             try {
                 val token = supabase.auth.currentSessionOrNull()
                     ?.accessToken ?: throw Exception("دوبارہ لاگ اِن کریں")
@@ -182,6 +186,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
                 val result = withContext(Dispatchers.IO) {
                     val client = HttpClient(Android)
+
                     try {
                         val response = client.post(
                             "https://bsnsgmnsuyvgkzclscjm.supabase.co/functions/v1/hyper-endpoint"
@@ -190,6 +195,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                             contentType(ContentType.Application.Json)
                             setBody(payload.toString())
                         }
+
                         response.status.value to response.bodyAsText()
                     } finally {
                         client.close()
@@ -207,6 +213,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 } else {
                     message = "اکاؤنٹ نہیں بنا: ${result.second}"
                 }
+
             } catch (e: Exception) {
                 message = "اکاؤنٹ بنانے میں مسئلہ: ${e.message}"
             } finally {
@@ -215,15 +222,31 @@ fun UsersScreen(onBack: () -> Unit = {}) {
         }
     }
 
-    fun changePermission(user: AppUser, permission: PermissionItem, allowed: Boolean) {
-        if (!hasAccess || user.role != "admin" || !user.isActive) {
-            message = "صرف فعال منتظم کی اجازت تبدیل ہو سکتی ہے"
+    fun changePermission(
+        user: AppUser,
+        permission: PermissionItem,
+        allowed: Boolean
+    ) {
+        if (!hasAccess || !user.isActive) {
+            message = "یہ اجازت تبدیل نہیں کی جا سکتی"
+            return
+        }
+
+        val permittedForRole = when (user.role) {
+            "admin" -> permission.permissionKey != "mark_school_attendance"
+            "teacher" -> permission.permissionKey == "mark_school_attendance"
+            else -> false
+        }
+
+        if (!permittedForRole) {
+            message = "یہ اجازت اس صارف کے عہدے کے لیے دستیاب نہیں"
             return
         }
 
         scope.launch {
             saving = true
             message = ""
+
             try {
                 withContext(Dispatchers.IO) {
                     supabase.postgrest.rpc(
@@ -241,7 +264,9 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 } else {
                     "${permission.permissionName}: اجازت بند کر دی گئی"
                 }
+
                 loadUsers()
+
             } catch (e: Exception) {
                 message = "اجازت تبدیل نہیں ہو سکی: ${e.message}"
             } finally {
@@ -250,10 +275,15 @@ fun UsersScreen(onBack: () -> Unit = {}) {
         }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
         when {
             !accessChecked -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
                     CircularProgressIndicator(color = UsersGreen)
                 }
             }
@@ -269,13 +299,19 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 18.sp
                     )
+
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = onBack) { Text("واپس جائیں") }
+
+                    Button(onClick = onBack) {
+                        Text("واپس جائیں")
+                    }
                 }
             }
 
             else -> {
-                Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Column(
+                    Modifier.fillMaxSize().padding(16.dp)
+                ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -283,7 +319,9 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         TextButton(onClick = onBack) {
                             Text("واپس", color = UsersGreen)
                         }
+
                         Spacer(Modifier.weight(1f))
+
                         Text(
                             "صارفین اور اجازتیں",
                             fontSize = 22.sp,
@@ -297,12 +335,15 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         color = UsersGreen,
                         fontWeight = FontWeight.Bold
                     )
+
                     Spacer(Modifier.height(8.dp))
+
                     Text(
-                        "ہر فعال منتظم کے لیے نیچے الگ الگ اختیارات منتخب کریں۔ تبدیلی محفوظ ہوتے ہی ڈیٹابیس میں درج ہوگی۔",
+                        "منتظمین اور اساتذہ کو الگ الگ اجازتیں دی جا سکتی ہیں۔",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
                     Spacer(Modifier.height(12.dp))
 
                     Button(
@@ -312,13 +353,16 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !saving,
-                        colors = ButtonDefaults.buttonColors(containerColor = UsersGreen)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = UsersGreen
+                        )
                     ) {
                         Text("نیا صارف شامل کریں")
                     }
 
                     if (message.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
+
                         Text(
                             message,
                             color = if (
@@ -334,18 +378,24 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
                     when {
                         loading -> {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 CircularProgressIndicator(color = UsersGreen)
                             }
                         }
 
-                        users.isEmpty() -> Text("ابھی کوئی صارف موجود نہیں")
+                        users.isEmpty() -> {
+                            Text("ابھی کوئی صارف موجود نہیں")
+                        }
 
                         else -> {
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(users, key = { it.id }) { user ->
+
                                     Card(
                                         Modifier.fillMaxWidth(),
                                         colors = CardDefaults.cardColors(
@@ -358,7 +408,9 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 18.sp
                                             )
+
                                             Text(user.email)
+
                                             Text(
                                                 when (user.role) {
                                                     "super_admin" -> "مرکزی منتظم"
@@ -366,64 +418,76 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                                     else -> "استاد"
                                                 }
                                             )
+
                                             Text(
                                                 if (user.isActive) "فعال" else "غیر فعال",
                                                 color = if (user.isActive) UsersGreen
                                                 else MaterialTheme.colorScheme.error
                                             )
 
+                                            val userPermissions = when (user.role) {
+                                                "admin" -> permissionCatalog.filter {
+                                                    it.permissionKey != "mark_school_attendance"
+                                                }
+
+                                                "teacher" -> permissionCatalog.filter {
+                                                    it.permissionKey == "mark_school_attendance"
+                                                }
+
+                                                else -> emptyList()
+                                            }
+
                                             if (
-                                                user.role == "admin" &&
-                                                user.isActive
+                                                user.isActive &&
+                                                userPermissions.isNotEmpty()
                                             ) {
                                                 HorizontalDivider(
                                                     Modifier.padding(vertical = 10.dp)
                                                 )
+
                                                 Text(
-                                                    "منتظم کی تفصیلی اجازتیں",
+                                                    if (user.role == "admin") {
+                                                        "منتظم کی تفصیلی اجازتیں"
+                                                    } else {
+                                                        "استاد کی اجازتیں"
+                                                    },
                                                     fontWeight = FontWeight.Bold,
                                                     color = UsersGreen,
                                                     fontSize = 16.sp
                                                 )
 
-                                                permissionCatalog.forEach { permission ->
-                                                    val checked = permissionsByUser[user.id]
-                                                        ?.firstOrNull {
-                                                            it.permissionKey == permission.permissionKey
-                                                        }?.isAllowed ?: false
+                                                userPermissions.forEach { permission ->
+                                                    val checked =
+                                                        permissionsByUser[user.id]
+                                                            ?.firstOrNull {
+                                                                it.permissionKey ==
+                                                                    permission.permissionKey
+                                                            }?.isAllowed ?: false
 
                                                     Row(
-                                                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                        Modifier.fillMaxWidth()
+                                                            .padding(vertical = 4.dp),
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Column(Modifier.weight(1f)) {
-                                                            Text(
-                                                                permission.permissionName,
-                                                                fontWeight = FontWeight.Medium
-                                                            )
-                                                            permission.description?.let {
-                                                                Text(
-                                                                    it,
-                                                                    fontSize = 11.sp,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                )
-                                                            }
-                                                        }
+                                                        Text(
+                                                            permission.permissionName,
+                                                            modifier = Modifier.weight(1f),
+                                                            fontWeight = FontWeight.Medium
+                                                        )
+
                                                         Switch(
                                                             checked = checked,
                                                             onCheckedChange = {
-                                                                changePermission(user, permission, it)
+                                                                changePermission(
+                                                                    user,
+                                                                    permission,
+                                                                    it
+                                                                )
                                                             },
                                                             enabled = !saving
                                                         )
                                                     }
                                                 }
-                                            } else if (user.role == "teacher") {
-                                                Text(
-                                                    "استاد کی رسائی صرف اپنی حاضری اور مقررہ جماعت کی طلبہ حاضری تک محدود ہونی چاہیے۔",
-                                                    fontSize = 12.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
                                             }
                                         }
                                     }
@@ -437,10 +501,14 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
         if (showAddDialog && hasAccess) {
             AlertDialog(
-                onDismissRequest = { if (!saving) showAddDialog = false },
+                onDismissRequest = {
+                    if (!saving) showAddDialog = false
+                },
                 title = { Text("نیا صارف شامل کریں") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         OutlinedTextField(
                             value = fullName,
                             onValueChange = { fullName = it },
@@ -448,6 +516,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
+
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
@@ -455,6 +524,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true
                         )
+
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
@@ -463,16 +533,21 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation()
                         )
+
                         Box {
                             OutlinedButton(
                                 onClick = { roleMenuExpanded = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    if (selectedRole == "admin") "عہدہ: منتظم"
-                                    else "عہدہ: استاد"
+                                    if (selectedRole == "admin") {
+                                        "عہدہ: منتظم"
+                                    } else {
+                                        "عہدہ: استاد"
+                                    }
                                 )
                             }
+
                             DropdownMenu(
                                 expanded = roleMenuExpanded,
                                 onDismissRequest = { roleMenuExpanded = false }
@@ -484,6 +559,7 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                         roleMenuExpanded = false
                                     }
                                 )
+
                                 DropdownMenuItem(
                                     text = { Text("استاد") },
                                     onClick = {
@@ -496,7 +572,10 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { createUser() }, enabled = !saving) {
+                    Button(
+                        onClick = { createUser() },
+                        enabled = !saving
+                    ) {
                         Text(if (saving) "انتظار کریں..." else "اکاؤنٹ بنائیں")
                     }
                 },
