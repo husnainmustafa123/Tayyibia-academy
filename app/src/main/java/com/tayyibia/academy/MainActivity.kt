@@ -34,46 +34,42 @@ private val Green = Color(0xFF00543F)
 private val Gold = Color(0xFFD4AF37)
 private val Cream = Color(0xFFFFF8E7)
 
+// لاگ اِن پروفائل
 @Serializable
 data class LoginProfile(
     val id: String,
-    @SerialName("full_name")
-    val fullName: String,
+    @SerialName("full_name") val fullName: String,
     val role: String,
-    @SerialName("is_active")
-    val isActive: Boolean
+    @SerialName("is_active") val isActive: Boolean
 )
 
+// استاد کا ریکارڈ
 @Serializable
-data class UserPermissionRow(
-    @SerialName("user_id")
-    val userId: String,
+private data class TeacherAccountLink(
+    val id: String,
+    @SerialName("user_id") val userId: String,
+    @SerialName("full_name") val fullName: String,
+    @SerialName("is_active") val isActive: Boolean,
+    val department: String
+)
+
+// استاد کی اپنی حاضری
+@Serializable
+private data class OwnTeacherAttendance(
+    @SerialName("teacher_id") val teacherId: String,
+    @SerialName("attendance_date") val attendanceDate: String,
+    val status: String,
+    val shift: String? = null
+)
+
+// ڈیش بورڈ کی اجازتوں کے لیے الگ کلاس
+// UsersScreen والی UserPermissionRow سے مختلف نام ہے
+@Serializable
+private data class DashboardPermissionRow(
     @SerialName("permission_key")
     val permissionKey: String,
     @SerialName("is_allowed")
     val isAllowed: Boolean
-)
-
-@Serializable
-private data class TeacherAccountLink(
-    val id: String,
-    @SerialName("user_id")
-    val userId: String,
-    @SerialName("full_name")
-    val fullName: String,
-    @SerialName("is_active")
-    val isActive: Boolean,
-    val department: String
-)
-
-@Serializable
-private data class OwnTeacherAttendance(
-    @SerialName("teacher_id")
-    val teacherId: String,
-    @SerialName("attendance_date")
-    val attendanceDate: String,
-    val status: String,
-    val shift: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -115,10 +111,16 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
     var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Surface(Modifier.fillMaxSize(), color = Cream) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Surface(
+            Modifier.fillMaxSize(),
+            color = Cream
+        ) {
             Column(
                 Modifier.fillMaxSize()
                     .verticalScroll(rememberScrollState())
@@ -137,7 +139,9 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
 
                 Card(
                     Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Green),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Green
+                    ),
                     shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(
@@ -151,8 +155,14 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
+
                         Spacer(Modifier.height(12.dp))
-                        Text("مرکزی انتظامی نظام", color = Gold, fontSize = 18.sp)
+
+                        Text(
+                            "مرکزی انتظامی نظام",
+                            color = Gold,
+                            fontSize = 18.sp
+                        )
                     }
                 }
 
@@ -160,7 +170,9 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
 
                 Card(
                     Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color.White
+                    ),
                     shape = RoundedCornerShape(22.dp)
                 ) {
                     Column(
@@ -195,7 +207,8 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
                             label = { Text("پاس ورڈ درج کریں") },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation =
+                                PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Password
                             )
@@ -211,43 +224,62 @@ fun LoginScreen(onLoginSuccess: (String, String) -> Unit) {
                                     scope.launch {
                                         loading = true
                                         message = ""
+
                                         try {
                                             supabase.auth.signInWith(Email) {
                                                 this.email = email.trim()
                                                 this.password = password
                                             }
 
-                                            val id = supabase.auth.currentUserOrNull()?.id
-                                                ?: throw Exception("صارف کی شناخت نہیں ملی")
+                                            val id = supabase.auth
+                                                .currentUserOrNull()?.id
+                                                ?: throw Exception(
+                                                    "صارف کی شناخت نہیں ملی"
+                                                )
 
-                                            val profile = supabase.from("profiles").select {
-                                                filter { eq("id", id) }
-                                            }.decodeSingle<LoginProfile>()
+                                            val profile = supabase
+                                                .from("profiles")
+                                                .select {
+                                                    filter {
+                                                        eq("id", id)
+                                                    }
+                                                }
+                                                .decodeSingle<LoginProfile>()
 
                                             if (!profile.isActive) {
-                                                throw Exception("آپ کا اکاؤنٹ بند ہے")
+                                                throw Exception(
+                                                    "آپ کا اکاؤنٹ بند ہے"
+                                                )
                                             }
 
-                                            if (profile.role !in listOf(
+                                            if (
+                                                profile.role !in listOf(
                                                     "super_admin",
                                                     "admin",
                                                     "teacher"
                                                 )
                                             ) {
-                                                throw Exception("آپ کے اکاؤنٹ کا رول درست نہیں")
+                                                throw Exception(
+                                                    "آپ کے اکاؤنٹ کا رول درست نہیں"
+                                                )
                                             }
 
-                                            onLoginSuccess(profile.role, profile.id)
+                                            onLoginSuccess(
+                                                profile.role,
+                                                profile.id
+                                            )
 
                                         } catch (e: Exception) {
-                                            message = "لاگ اِن ناکام: ${e.message}"
+                                            message =
+                                                "لاگ اِن ناکام: ${e.message}"
                                         } finally {
                                             loading = false
                                         }
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(55.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .height(55.dp),
                             enabled = !loading,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Green
@@ -294,23 +326,32 @@ fun DashboardScreen(
     onLogout: () -> Unit
 ) {
     var selectedPage by remember { mutableStateOf("ڈیش بورڈ") }
+
     var selectedDepartment by remember { mutableStateOf("") }
     var selectedClass by remember { mutableStateOf("") }
 
     var assignedDepartment by remember { mutableStateOf("") }
     var assignedClass by remember { mutableStateOf("") }
+
     var assignmentLoading by remember { mutableStateOf(false) }
     var assignmentMessage by remember { mutableStateOf("") }
 
-    var userPermissions by remember {
-        mutableStateOf<Set<String>>(emptySet())
+    var permissions by remember {
+        mutableStateOf(emptySet<String>())
     }
-    var permissionsLoading by remember { mutableStateOf(false) }
-    var permissionsError by remember { mutableStateOf("") }
+
+    var permissionLoading by remember {
+        mutableStateOf(role == "admin")
+    }
+
+    var permissionMessage by remember {
+        mutableStateOf("")
+    }
 
     var searchResults by remember {
         mutableStateOf(emptyList<StudentRecord>())
     }
+
     var showSearchResults by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchMessage by remember { mutableStateOf("") }
@@ -322,68 +363,60 @@ fun DashboardScreen(
     val isAdmin = role == "admin"
     val isTeacher = role == "teacher"
 
-    fun hasPermission(key: String): Boolean {
-        return isSuperAdmin || key in userPermissions
-    }
-
-    val canManageStudents =
-        hasPermission("manage_students")
-
-    val canViewStudents =
-        canManageStudents || hasPermission("view_students")
-
-    val canMarkStudentAttendance =
-        hasPermission("mark_student_attendance")
-
-    val canManageTeachers =
-        hasPermission("manage_teachers")
-
-    val canViewTeachers =
-        canManageTeachers || hasPermission("view_teachers")
-
-    val canMarkTeacherAttendance =
-        hasPermission("mark_teacher_attendance")
-
-    val canViewReports =
-        hasPermission("view_reports")
-
-    val canManageSchool =
-        hasPermission("manage_school")
-
+    // ایڈمن کی اجازتیں ڈیٹابیس سے حاصل کریں
     LaunchedEffect(userId, role) {
-        userPermissions = emptySet()
-        permissionsError = ""
-
         if (isAdmin) {
-            permissionsLoading = true
+            permissionLoading = true
+            permissionMessage = ""
 
             try {
-                val rows = supabase.from("user_permissions").select {
-                    filter {
-                        eq("user_id", userId)
-                        eq("is_allowed", true)
+                val rows = supabase
+                    .from("user_permissions")
+                    .select {
+                        filter {
+                            eq("user_id", userId)
+                            eq("is_allowed", true)
+                        }
                     }
-                }.decodeList<UserPermissionRow>()
+                    .decodeList<DashboardPermissionRow>()
 
-                userPermissions = rows
-                    .filter { it.isAllowed }
-                    .map { it.permissionKey }
-                    .toSet()
+                permissions = rows.map {
+                    it.permissionKey
+                }.toSet()
 
             } catch (e: Exception) {
-                userPermissions = emptySet()
-                permissionsError =
+                permissions = emptySet()
+                permissionMessage =
                     "اجازتیں حاصل نہیں ہو سکیں: ${e.message}"
             } finally {
-                permissionsLoading = false
+                permissionLoading = false
             }
         }
     }
 
+    fun hasPermission(key: String): Boolean {
+        return isSuperAdmin || permissions.contains(key)
+    }
+
+    val canViewStudents =
+        hasPermission("view_students") ||
+        hasPermission("manage_students")
+
+    val canManageStudentAttendance =
+        hasPermission("mark_student_attendance")
+
+    val canViewTeachers =
+        hasPermission("view_teachers") ||
+        hasPermission("manage_teachers") ||
+        hasPermission("mark_teacher_attendance")
+
+    val canManageSchool =
+        hasPermission("manage_school")
+
+    // استاد کی مقررہ جماعت حاصل کریں
     LaunchedEffect(userId, role) {
         if (isTeacher) {
             assignmentLoading = true
-            assignmentMessage = ""
 
             try {
                 val teacher = supabase.from("teachers").select {
@@ -392,58 +425,47 @@ fun DashboardScreen(
                         eq("is_active", true)
                     }
                 }.decodeList<TeacherAccountLink>().firstOrNull()
-                    ?: throw Exception("آپ کا استاد ریکارڈ یا اکاؤنٹ لنک موجود نہیں")
+                    ?: throw Exception(
+                        "آپ کا استاد ریکارڈ یا اکاؤنٹ لنک موجود نہیں"
+                    )
 
-                val assignment = supabase.from("teacher_class_assignments").select {
-                    filter { eq("teacher_id", teacher.id) }
-                }.decodeList<TeacherClassAssignment>().firstOrNull()
-                    ?: throw Exception("آپ کو ابھی کوئی جماعت مقرر نہیں کی گئی")
+                val assignment = supabase
+                    .from("teacher_class_assignments")
+                    .select {
+                        filter {
+                            eq("teacher_id", teacher.id)
+                        }
+                    }
+                    .decodeList<TeacherClassAssignment>()
+                    .firstOrNull()
+                    ?: throw Exception(
+                        "آپ کو ابھی کوئی جماعت مقرر نہیں کی گئی"
+                    )
 
-                val academyClass = supabase.from("academy_classes").select {
-                    filter { eq("id", assignment.classId) }
-                }.decodeList<TeacherAcademyClass>().firstOrNull()
+                val academyClass = supabase
+                    .from("academy_classes")
+                    .select {
+                        filter {
+                            eq("id", assignment.classId)
+                        }
+                    }
+                    .decodeList<TeacherAcademyClass>()
+                    .firstOrNull()
                     ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
 
                 assignedDepartment = academyClass.department
                 assignedClass = academyClass.className
 
             } catch (e: Exception) {
-                assignmentMessage = e.message
-                    ?: "استاد کی جماعت حاصل نہیں ہو سکی"
+                assignmentMessage =
+                    e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
             }
 
             assignmentLoading = false
         }
     }
 
-    fun openPage(page: String) {
-        val allowed = when (page) {
-            "شعبہ جات", "طلبہ" -> canManageStudents
-            "حاضری کے شعبہ جات", "طلبہ کی حاضری" ->
-                canMarkStudentAttendance
-            "اساتذہ کا نظام", "اساتذہ کی تعداد" ->
-                canManageTeachers || canViewTeachers
-            "اساتذہ کی حاضری" -> canMarkTeacherAttendance
-            "اسکول" -> canManageSchool
-            "صارفین اور اجازتیں" -> isSuperAdmin
-            "استاد کی اپنی جماعت", "میری حاضری" -> isTeacher
-            else -> true
-        }
-
-        if (allowed) {
-            selectedPage = page
-        } else {
-            selectedPage = "رسائی بند"
-        }
-    }
-
     fun searchAllStudents(query: String) {
-        if (!canViewStudents) {
-            searchMessage = "آپ کو طلبہ کا ریکارڈ دیکھنے کی اجازت نہیں"
-            showSearchResults = true
-            return
-        }
-
         if (query.isBlank()) {
             searchMessage = "رول نمبر یا نام درج کریں"
             showSearchResults = true
@@ -457,7 +479,8 @@ fun DashboardScreen(
             showSearchResults = true
 
             try {
-                val allStudents = supabase.from("students")
+                val allStudents = supabase
+                    .from("students")
                     .select()
                     .decodeList<StudentRecord>()
 
@@ -465,7 +488,8 @@ fun DashboardScreen(
                     student.fullName.contains(
                         query.trim(),
                         ignoreCase = true
-                    ) || student.rollNumber.orEmpty().contains(
+                    ) ||
+                    student.rollNumber.orEmpty().contains(
                         query.trim(),
                         ignoreCase = true
                     )
@@ -492,10 +516,6 @@ fun DashboardScreen(
         ) {
             when (selectedPage) {
 
-                "رسائی بند" -> AccessDeniedScreen {
-                    selectedPage = "ڈیش بورڈ"
-                }
-
                 "اسکول" -> {
                     if (canManageSchool) {
                         SchoolScreen(
@@ -512,7 +532,7 @@ fun DashboardScreen(
                 }
 
                 "شعبہ جات" -> {
-                    if (canManageStudents) {
+                    if (canViewStudents) {
                         DepartmentsScreen(
                             onBack = {
                                 selectedPage = "ڈیش بورڈ"
@@ -520,7 +540,7 @@ fun DashboardScreen(
                             onClassSelected = { dep, cls ->
                                 selectedDepartment = dep
                                 selectedClass = cls
-                                openPage("طلبہ")
+                                selectedPage = "طلبہ"
                             }
                         )
                     } else {
@@ -531,7 +551,7 @@ fun DashboardScreen(
                 }
 
                 "طلبہ" -> {
-                    if (canManageStudents) {
+                    if (canViewStudents) {
                         StudentsScreen(
                             department = selectedDepartment,
                             className = selectedClass,
@@ -547,7 +567,7 @@ fun DashboardScreen(
                 }
 
                 "حاضری کے شعبہ جات" -> {
-                    if (canMarkStudentAttendance) {
+                    if (canManageStudentAttendance) {
                         DepartmentsScreen(
                             onBack = {
                                 selectedPage = "ڈیش بورڈ"
@@ -555,7 +575,7 @@ fun DashboardScreen(
                             onClassSelected = { dep, cls ->
                                 selectedDepartment = dep
                                 selectedClass = cls
-                                openPage("طلبہ کی حاضری")
+                                selectedPage = "طلبہ کی حاضری"
                             }
                         )
                     } else {
@@ -566,12 +586,13 @@ fun DashboardScreen(
                 }
 
                 "طلبہ کی حاضری" -> {
-                    if (canMarkStudentAttendance) {
+                    if (canManageStudentAttendance) {
                         AttendanceScreen(
                             department = selectedDepartment,
                             className = selectedClass,
                             onBack = {
-                                selectedPage = "حاضری کے شعبہ جات"
+                                selectedPage =
+                                    "حاضری کے شعبہ جات"
                             }
                         )
                     } else {
@@ -582,67 +603,51 @@ fun DashboardScreen(
                 }
 
                 "استاد کی اپنی جماعت" -> {
-                    if (isTeacher) {
-                        if (assignmentLoading) {
-                            Box(
-                                Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(color = Green)
-                            }
-                        } else if (
-                            assignedDepartment.isBlank() ||
-                            assignedClass.isBlank()
+                    if (assignmentLoading) {
+                        Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            AccessDeniedScreen {
-                                selectedPage = "ڈیش بورڈ"
-                            }
-                        } else {
-                            AttendanceScreen(
-                                department = assignedDepartment,
-                                className = assignedClass,
-                                onBack = {
-                                    selectedPage = "ڈیش بورڈ"
-                                }
-                            )
+                            CircularProgressIndicator(color = Green)
                         }
-                    } else {
+                    } else if (
+                        assignedDepartment.isBlank() ||
+                        assignedClass.isBlank()
+                    ) {
                         AccessDeniedScreen {
                             selectedPage = "ڈیش بورڈ"
                         }
-                    }
-                }
-
-                "میری حاضری" -> {
-                    if (isTeacher) {
-                        TeacherOwnAttendanceScreen(
-                            userId = userId,
+                    } else {
+                        AttendanceScreen(
+                            department = assignedDepartment,
+                            className = assignedClass,
                             onBack = {
                                 selectedPage = "ڈیش بورڈ"
                             }
                         )
-                    } else {
-                        AccessDeniedScreen {
-                            selectedPage = "ڈیش بورڈ"
-                        }
                     }
                 }
 
+                "میری حاضری" -> {
+                    TeacherOwnAttendanceScreen(
+                        userId = userId,
+                        onBack = {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    )
+                }
+
                 "اساتذہ کا نظام" -> {
-                    if (canManageTeachers || canViewTeachers ||
-                        canMarkTeacherAttendance
-                    ) {
+                    if (canViewTeachers) {
                         TeacherManagementMenu(
-                            showTeacherData = canManageTeachers,
-                            showTeacherAttendance = canMarkTeacherAttendance,
                             onBack = {
                                 selectedPage = "ڈیش بورڈ"
                             },
                             onTeacherData = {
-                                openPage("اساتذہ کی تعداد")
+                                selectedPage = "اساتذہ کی تعداد"
                             },
                             onTeacherAttendance = {
-                                openPage("اساتذہ کی حاضری")
+                                selectedPage = "اساتذہ کی حاضری"
                             }
                         )
                     } else {
@@ -653,7 +658,10 @@ fun DashboardScreen(
                 }
 
                 "اساتذہ کی تعداد" -> {
-                    if (canManageTeachers) {
+                    if (
+                        hasPermission("view_teachers") ||
+                        hasPermission("manage_teachers")
+                    ) {
                         TeachersScreen(
                             onBack = {
                                 selectedPage = "اساتذہ کا نظام"
@@ -667,7 +675,7 @@ fun DashboardScreen(
                 }
 
                 "اساتذہ کی حاضری" -> {
-                    if (canMarkTeacherAttendance) {
+                    if (hasPermission("mark_teacher_attendance")) {
                         TeachersScreen(
                             startWithAttendance = true,
                             onBack = {
@@ -725,9 +733,12 @@ fun DashboardScreen(
 
                                 Text(
                                     when {
-                                        isSuperAdmin -> "سپر ایڈمن ڈیش بورڈ"
-                                        isAdmin -> "ایڈمن ڈیش بورڈ"
-                                        else -> "استاد کا ڈیش بورڈ"
+                                        isSuperAdmin ->
+                                            "سپر ایڈمن ڈیش بورڈ"
+                                        isAdmin ->
+                                            "ایڈمن ڈیش بورڈ"
+                                        else ->
+                                            "استاد کا ڈیش بورڈ"
                                     },
                                     color = Gold,
                                     fontSize = 18.sp
@@ -746,55 +757,11 @@ fun DashboardScreen(
 
                         Spacer(Modifier.height(20.dp))
 
-                        if (isAdmin && permissionsLoading) {
-                            CircularProgressIndicator(color = Green)
-                            Text("اجازتیں حاصل کی جا رہی ہیں...")
-                        } else if (
-                            isAdmin && permissionsError.isNotBlank()
-                        ) {
-                            Text(
-                                permissionsError,
-                                color = Color.Red,
-                                textAlign = TextAlign.Center
-                            )
+                        if (isTeacher) {
 
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        permissionsLoading = true
-                                        permissionsError = ""
-                                        try {
-                                            val rows = supabase
-                                                .from("user_permissions")
-                                                .select {
-                                                    filter {
-                                                        eq("user_id", userId)
-                                                        eq("is_allowed", true)
-                                                    }
-                                                }
-                                                .decodeList<UserPermissionRow>()
-
-                                            userPermissions = rows
-                                                .filter { it.isAllowed }
-                                                .map { it.permissionKey }
-                                                .toSet()
-                                        } catch (e: Exception) {
-                                            permissionsError =
-                                                "اجازتیں حاصل نہیں ہو سکیں: ${e.message}"
-                                        } finally {
-                                            permissionsLoading = false
-                                        }
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Green
-                                )
-                            ) {
-                                Text("دوبارہ کوشش کریں")
-                            }
-                        } else if (isTeacher) {
-
-                            if (assignmentMessage.isNotBlank()) {
+                            if (assignmentLoading) {
+                                CircularProgressIndicator(color = Green)
+                            } else if (assignmentMessage.isNotBlank()) {
                                 Text(
                                     assignmentMessage,
                                     color = Color.Red,
@@ -802,13 +769,7 @@ fun DashboardScreen(
                                 )
                             } else {
                                 Text(
-                                    "مقررہ جماعت: ${
-                                        if (assignedClass.isBlank()) {
-                                            "لوڈ ہو رہی ہے..."
-                                        } else {
-                                            assignedClass
-                                        }
-                                    }",
+                                    "مقررہ جماعت: $assignedClass",
                                     color = Green,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -818,46 +779,59 @@ fun DashboardScreen(
                                 "میری جماعت کی حاضری",
                                 "اپنی مقررہ جماعت کے طلبہ کی حاضری"
                             ) {
-                                openPage("استاد کی اپنی جماعت")
+                                selectedPage = "استاد کی اپنی جماعت"
                             }
 
                             DashboardCard(
                                 "میری حاضری",
                                 "اپنی استاد والی حاضری دیکھیں"
                             ) {
-                                openPage("میری حاضری")
+                                selectedPage = "میری حاضری"
                             }
 
-                        } else if (isSuperAdmin || isAdmin) {
+                        } else if (permissionLoading) {
 
-                            if (canManageStudents) {
+                            CircularProgressIndicator(color = Green)
+
+                            Text(
+                                "آپ کی اجازتیں حاصل کی جا رہی ہیں",
+                                color = Green
+                            )
+
+                        } else {
+
+                            if (permissionMessage.isNotBlank()) {
+                                Text(
+                                    permissionMessage,
+                                    color = Color.Red,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+
+                            if (canViewStudents) {
                                 DashboardCard(
                                     "طلبہ کا ریکارڈ",
                                     "شعبہ اور جماعت کے مطابق طلبہ"
                                 ) {
-                                    openPage("شعبہ جات")
+                                    selectedPage = "شعبہ جات"
                                 }
                             }
 
-                            if (canMarkStudentAttendance) {
+                            if (canManageStudentAttendance) {
                                 DashboardCard(
                                     "طلبہ کی حاضری",
                                     "طلبہ کی حاضری کا نظام"
                                 ) {
-                                    openPage("حاضری کے شعبہ جات")
+                                    selectedPage = "حاضری کے شعبہ جات"
                                 }
                             }
 
-                            if (
-                                canManageTeachers ||
-                                canViewTeachers ||
-                                canMarkTeacherAttendance
-                            ) {
+                            if (canViewTeachers) {
                                 DashboardCard(
                                     "اساتذہ کا نظام",
                                     "اساتذہ کا ریکارڈ اور حاضری"
                                 ) {
-                                    openPage("اساتذہ کا نظام")
+                                    selectedPage = "اساتذہ کا نظام"
                                 }
                             }
 
@@ -866,16 +840,7 @@ fun DashboardScreen(
                                     "اسکول",
                                     "فاؤنڈیشن، پرائمری اور سیکنڈری کا نظام"
                                 ) {
-                                    openPage("اسکول")
-                                }
-                            }
-
-                            if (canViewReports) {
-                                DashboardCard(
-                                    "رپورٹس",
-                                    "ادارے کی رپورٹس اور کارکردگی"
-                                ) {
-                                    openPage("رپورٹس")
+                                    selectedPage = "اسکول"
                                 }
                             }
 
@@ -884,58 +849,57 @@ fun DashboardScreen(
                                     "صارفین اور اجازتیں",
                                     "اکاؤنٹس اور اختیارات کا انتظام"
                                 ) {
-                                    openPage("صارفین اور اجازتیں")
+                                    selectedPage = "صارفین اور اجازتیں"
                                 }
                             }
 
-                            val hasAnyAccess =
-                                canManageStudents ||
-                                canMarkStudentAttendance ||
-                                canManageTeachers ||
-                                canViewTeachers ||
-                                canMarkTeacherAttendance ||
-                                canManageSchool ||
-                                canViewReports
-
-                            if (!isSuperAdmin && !hasAnyAccess) {
+                            if (
+                                !isSuperAdmin &&
+                                permissions.isEmpty() &&
+                                permissionMessage.isBlank()
+                            ) {
                                 Text(
-                                    "آپ کو ابھی کوئی انتظامی اجازت نہیں دی گئی۔ مرکزی منتظم سے رابطہ کریں۔",
+                                    "مرکزی منتظم نے ابھی آپ کو کوئی اجازت نہیں دی۔",
                                     color = Color.Red,
                                     textAlign = TextAlign.Center
                                 )
                             }
                         }
 
-                        if (!isTeacher && canViewStudents) {
+                        if (!isTeacher && !permissionLoading) {
                             Spacer(Modifier.height(20.dp))
 
-                            Text(
-                                "طالب علم تلاش کریں",
-                                color = Green,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            OutlinedTextField(
-                                value = searchText,
-                                onValueChange = { searchText = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                label = {
-                                    Text("رول نمبر یا طالب علم کا نام")
-                                },
-                                singleLine = true
-                            )
-
-                            Button(
-                                onClick = {
-                                    searchAllStudents(searchText)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Green
+                            if (isSuperAdmin || canViewStudents) {
+                                Text(
+                                    "طالب علم تلاش کریں",
+                                    color = Green,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
-                            ) {
-                                Text("تلاش کریں")
+
+                                OutlinedTextField(
+                                    value = searchText,
+                                    onValueChange = {
+                                        searchText = it
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = {
+                                        Text("رول نمبر یا طالب علم کا نام")
+                                    },
+                                    singleLine = true
+                                )
+
+                                Button(
+                                    onClick = {
+                                        searchAllStudents(searchText)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Green
+                                    )
+                                ) {
+                                    Text("تلاش کریں")
+                                }
                             }
                         }
 
@@ -953,6 +917,7 @@ fun DashboardScreen(
         }
     }
 
+    // طالب علم کی تلاش کے نتائج
     if (showSearchResults) {
         AlertDialog(
             onDismissRequest = {
@@ -969,7 +934,9 @@ fun DashboardScreen(
                     if (searching) {
                         CircularProgressIndicator(
                             color = Green,
-                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                            modifier = Modifier.align(
+                                Alignment.CenterHorizontally
+                            )
                         )
                     }
 
@@ -982,16 +949,13 @@ fun DashboardScreen(
                             Modifier.fillMaxWidth()
                                 .padding(vertical = 5.dp)
                                 .clickable {
-                                    if (canManageStudents) {
-                                        selectedDepartment =
-                                            student.department.orEmpty()
-                                        selectedClass =
-                                            student.className.orEmpty()
-                                        selectedPage = "طلبہ"
-                                    } else {
-                                        searchMessage =
-                                            "آپ کو طالب علم کے مکمل ریکارڈ میں داخل ہونے کی اجازت نہیں"
-                                    }
+                                    selectedDepartment =
+                                        student.department.orEmpty()
+
+                                    selectedClass =
+                                        student.className.orEmpty()
+
+                                    selectedPage = "طلبہ"
                                     showSearchResults = false
                                 },
                             colors = CardDefaults.cardColors(
@@ -1005,9 +969,18 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
                                 )
-                                Text("رول نمبر: ${student.rollNumber.orEmpty()}")
-                                Text("شعبہ: ${student.department.orEmpty()}")
-                                Text("جماعت: ${student.className.orEmpty()}")
+
+                                Text(
+                                    "رول نمبر: ${student.rollNumber.orEmpty()}"
+                                )
+
+                                Text(
+                                    "شعبہ: ${student.department.orEmpty()}"
+                                )
+
+                                Text(
+                                    "جماعت: ${student.className.orEmpty()}"
+                                )
                             }
                         }
                     }
@@ -1034,11 +1007,13 @@ fun TeacherOwnAttendanceScreen(
     var rows by remember {
         mutableStateOf(emptyList<OwnTeacherAttendance>())
     }
+
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("") }
 
     LaunchedEffect(userId) {
         loading = true
+
         try {
             val teacher = supabase.from("teachers").select {
                 filter {
@@ -1049,7 +1024,9 @@ fun TeacherOwnAttendanceScreen(
                 ?: throw Exception("استاد کا ریکارڈ نہیں ملا")
 
             rows = supabase.from("teacher_attendance").select {
-                filter { eq("teacher_id", teacher.id) }
+                filter {
+                    eq("teacher_id", teacher.id)
+                }
             }.decodeList<OwnTeacherAttendance>()
                 .sortedByDescending { it.attendanceDate }
 
@@ -1060,9 +1037,15 @@ fun TeacherOwnAttendanceScreen(
         loading = false
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 TextButton(onClick = onBack) {
                     Text("واپس", color = Green)
                 }
@@ -1085,7 +1068,9 @@ fun TeacherOwnAttendanceScreen(
             if (loading) {
                 CircularProgressIndicator(
                     color = Green,
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                    modifier = Modifier.align(
+                        Alignment.CenterHorizontally
+                    )
                 )
             }
 
@@ -1138,7 +1123,9 @@ fun AccessDeniedScreen(onBack: () -> Unit) {
 
         Button(
             onClick = onBack,
-            colors = ButtonDefaults.buttonColors(containerColor = Green)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Green
+            )
         ) {
             Text("واپس جائیں")
         }
@@ -1155,7 +1142,9 @@ fun DashboardCard(
         Modifier.fillMaxWidth()
             .padding(vertical = 7.dp)
             .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(
@@ -1171,20 +1160,24 @@ fun DashboardCard(
 
             Spacer(Modifier.height(8.dp))
 
-            Text(subtitle, color = Color.DarkGray, fontSize = 16.sp)
+            Text(
+                subtitle,
+                color = Color.DarkGray,
+                fontSize = 16.sp
+            )
         }
     }
 }
 
 @Composable
 fun TeacherManagementMenu(
-    showTeacherData: Boolean,
-    showTeacherAttendance: Boolean,
     onTeacherData: () -> Unit,
     onTeacherAttendance: () -> Unit,
     onBack: () -> Unit
 ) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
         Column(
             Modifier.fillMaxSize().padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1209,28 +1202,17 @@ fun TeacherManagementMenu(
 
             Spacer(Modifier.height(30.dp))
 
-            if (showTeacherData) {
-                DashboardCard(
-                    "اساتذہ کا ڈیٹا",
-                    "اساتذہ کی فہرست اور ریکارڈ",
-                    onTeacherData
-                )
-            }
+            DashboardCard(
+                "اساتذہ کا ڈیٹا",
+                "اساتذہ کی فہرست اور ریکارڈ",
+                onTeacherData
+            )
 
-            if (showTeacherAttendance) {
-                DashboardCard(
-                    "اساتذہ کی حاضری",
-                    "اساتذہ کی حاضری کا انتظام",
-                    onTeacherAttendance
-                )
-            }
-
-            if (!showTeacherData && !showTeacherAttendance) {
-                Text(
-                    "آپ کو اس حصے کی اجازت نہیں",
-                    color = Color.Red
-                )
-            }
+            DashboardCard(
+                "اساتذہ کی حاضری",
+                "اساتذہ کی حاضری کا انتظام",
+                onTeacherAttendance
+            )
         }
     }
 }
