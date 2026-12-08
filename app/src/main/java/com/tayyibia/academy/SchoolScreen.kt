@@ -1137,7 +1137,7 @@ fun SchoolScreen(
 
     // استاد کو اسکول جماعت مقرر کرنے کا ڈائیلاگ
     if (showTeacherAssignment) {
-        SchoolTeacherAssignmentDialog(
+        SchoolTeacherAssignmentDialogV2(
             supabase = supabase,
             onDismiss = {
                 showTeacherAssignment = false
@@ -1148,7 +1148,7 @@ fun SchoolScreen(
 
 // استاد کی اسکول جماعت مقرر کرنے کا مکمل ڈائیلاگ
 @Composable
-private fun SchoolTeacherAssignmentDialog(
+private fun SchoolTeacherAssignmentDialogV2(
     supabase: SupabaseClient,
     onDismiss: () -> Unit
 ) {
