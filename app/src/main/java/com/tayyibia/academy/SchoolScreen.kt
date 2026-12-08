@@ -465,14 +465,12 @@ fun SchoolScreen(
                     }
                 }
 
-                if (selectedClass == null && role != "teacher") {
+                if (selectedClass == null && role != "teacher" && selectedSection == null) {
                     if (canManage) {
                         Button(
                             onClick = { showTeacherAssignment = true },
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SchoolGreen
-                            )
+                            colors = ButtonDefaults.buttonColors(containerColor = SchoolGreen)
                         ) {
                             Text("استاد کو اسکول جماعت مقرر کریں")
                         }
@@ -485,9 +483,7 @@ fun SchoolScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 5.dp)
                                     .clickable { selectedSection = section },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = Color.White
-                                )
+                                colors = CardDefaults.cardColors(containerColor = Color.White)
                             ) {
                                 Text(
                                     section.sectionName,
@@ -495,6 +491,38 @@ fun SchoolScreen(
                                     fontSize = 21.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SchoolGreen
+                                )
+                            }
+                        }
+                    }
+                } else if (selectedClass == null && role != "teacher") {
+                    val sectionClasses = classes.filter { it.sectionId == selectedSection?.id }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            selectedSection?.sectionName ?: "شعبہ",
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.Bold,
+                            color = SchoolGreen
+                        )
+                        TextButton(onClick = { selectedSection = null }) { Text("شعبہ جات") }
+                    }
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(sectionClasses, key = { it.id }) { schoolClass ->
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 5.dp)
+                                    .clickable {
+                                        selectedClass = schoolClass
+                                        scope.launch { loadClassData(schoolClass.id) }
+                                    },
+                                colors = CardDefaults.cardColors(containerColor = Color.White)
+                            ) {
+                                Text(
+                                    schoolClass.className,
+                                    modifier = Modifier.padding(18.dp),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -622,7 +650,78 @@ fun SchoolScreen(
                                                     .forEach { status ->
                                                         FilterChip(
                                                             selected = chosen == status,
-                             
+                                                            onClick = {
+                                                                attendanceMarks = attendanceMarks + (student.id to status)
+                                                            },
+                                                            label = { Text(status) }
+                                                        )
+                                                    }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    saving = true
+                                    message = ""
+                                    try {
+                                        val markerId = supabase.auth.currentUserOrNull()?.id
+                                            ?: throw Exception("دوبارہ لاگ اِن کریں")
+
+                                        val newRecords = students.mapNotNull { student ->
+                                            val status = attendanceMarks[student.id]
+                                            val alreadySaved = attendance.any {
+                                                it.studentId == student.id &&
+                                                    it.attendanceDate == selectedDate
+                                            }
+                                            if (status != null && !alreadySaved) {
+                                                SchoolAttendanceInsert(
+                                                    studentId = student.id,
+                                                    attendanceDate = selectedDate,
+                                                    status = status,
+                                                    markedBy = markerId
+                                                )
+                                            } else null
+                                        }
+
+                                        if (newRecords.isEmpty()) {
+                                            message = "حاضری منتخب کریں یا اس تاریخ کی حاضری پہلے محفوظ ہے"
+                                        } else {
+                                            supabase.from("school_student_attendance").insert(newRecords)
+                                            loadClassData(selectedClass!!.id)
+                                            message = "حاضری کامیابی سے محفوظ ہوگئی"
+                                        }
+                                    } catch (e: Exception) {
+                                        message = "حاضری محفوظ نہیں ہوئی: ${e.message}"
+                                    } finally {
+                                        saving = false
+                                    }
+                                }
+                            },
+                            enabled = canMark && !saving && attendanceMarks.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = SchoolGreen)
+                        ) {
+                            Text(if (saving) "محفوظ ہو رہی ہے..." else "حاضری محفوظ کریں")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTeacherAssignment) {
+        SchoolTeacherAssignmentDialogV2(
+            supabase = supabase,
+            onDismiss = { showTeacherAssignment = false }
+        )
+    }
+}
+
 @Composable
 private fun SchoolTeacherAssignmentDialogV2(
     supabase: SupabaseClient,
