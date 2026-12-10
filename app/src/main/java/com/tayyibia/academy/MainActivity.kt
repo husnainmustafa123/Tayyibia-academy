@@ -53,6 +53,20 @@ private data class TeacherAccountLink(
     val department: String
 )
 
+// اسکول استاد کی مقررہ جماعت
+@Serializable
+private data class DashboardSchoolAssignment(
+    @SerialName("teacher_id") val teacherId: String,
+    @SerialName("school_class_id") val schoolClassId: String
+)
+
+@Serializable
+private data class DashboardSchoolClass(
+    val id: String,
+    @SerialName("section_id") val sectionId: String,
+    @SerialName("class_name") val className: String
+)
+
 // استاد کی اپنی حاضری
 @Serializable
 private data class OwnTeacherAttendance(
@@ -413,11 +427,11 @@ fun DashboardScreen(
     val canManageSchool =
         hasPermission("manage_school")
 
-    // استاد کی مقررہ جماعت حاصل کریں
+    // استاد کی مقررہ جماعت حاصل کریں؛ اسکول اور مدرسہ الگ نظام ہیں
     LaunchedEffect(userId, role) {
         if (isTeacher) {
             assignmentLoading = true
-
+            assignmentMessage = ""
             try {
                 val teacher = supabase.from("teachers").select {
                     filter {
@@ -425,43 +439,56 @@ fun DashboardScreen(
                         eq("is_active", true)
                     }
                 }.decodeList<TeacherAccountLink>().firstOrNull()
-                    ?: throw Exception(
-                        "آپ کا استاد ریکارڈ یا اکاؤنٹ لنک موجود نہیں"
-                    )
+                    ?: throw Exception("آپ کا استاد ریکارڈ یا اکاؤنٹ لنک موجود نہیں")
 
-                val assignment = supabase
-                    .from("teacher_class_assignments")
-                    .select {
-                        filter {
-                            eq("teacher_id", teacher.id)
+                if (teacher.department == "اسکول") {
+                    assignedDepartment = "اسکول"
+                    val assignment = supabase
+                        .from("teacher_school_class_assignments")
+                        .select {
+                            filter { eq("teacher_id", teacher.id) }
                         }
-                    }
-                    .decodeList<TeacherClassAssignment>()
-                    .firstOrNull()
-                    ?: throw Exception(
-                        "آپ کو ابھی کوئی جماعت مقرر نہیں کی گئی"
-                    )
+                        .decodeList<DashboardSchoolAssignment>()
+                        .firstOrNull()
+                        ?: throw Exception("آپ کو ابھی اسکول کی کوئی جماعت مقرر نہیں کی گئی")
 
-                val academyClass = supabase
-                    .from("academy_classes")
-                    .select {
-                        filter {
-                            eq("id", assignment.classId)
+                    val schoolClass = supabase
+                        .from("school_classes")
+                        .select {
+                            filter { eq("id", assignment.schoolClassId) }
                         }
-                    }
-                    .decodeList<TeacherAcademyClass>()
-                    .firstOrNull()
-                    ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
+                        .decodeList<DashboardSchoolClass>()
+                        .firstOrNull()
+                        ?: throw Exception("آپ کی مقررہ اسکول جماعت نہیں ملی")
 
-                assignedDepartment = academyClass.department
-                assignedClass = academyClass.className
+                    assignedClass = schoolClass.className
+                } else {
+                    val assignment = supabase
+                        .from("teacher_class_assignments")
+                        .select {
+                            filter { eq("teacher_id", teacher.id) }
+                        }
+                        .decodeList<TeacherClassAssignment>()
+                        .firstOrNull()
+                        ?: throw Exception("آپ کو ابھی کوئی جماعت مقرر نہیں کی گئی")
 
+                    val academyClass = supabase
+                        .from("academy_classes")
+                        .select {
+                            filter { eq("id", assignment.classId) }
+                        }
+                        .decodeList<TeacherAcademyClass>()
+                        .firstOrNull()
+                        ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
+
+                    assignedDepartment = academyClass.department
+                    assignedClass = academyClass.className
+                }
             } catch (e: Exception) {
-                assignmentMessage =
-                    e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
+                assignmentMessage = e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
+            } finally {
+                assignmentLoading = false
             }
-
-            assignmentLoading = false
         }
     }
 
@@ -517,7 +544,7 @@ fun DashboardScreen(
             when (selectedPage) {
 
                 "اسکول" -> {
-                    if (canManageSchool) {
+                    if (canManageSchool || isTeacher) {
                         SchoolScreen(
                             supabase = supabase,
                             onBack = {
@@ -775,11 +802,20 @@ fun DashboardScreen(
                                 )
                             }
 
-                            DashboardCard(
-                                "میری جماعت کی حاضری",
-                                "اپنی مقررہ جماعت کے طلبہ کی حاضری"
-                            ) {
-                                selectedPage = "استاد کی اپنی جماعت"
+                            if (assignedDepartment == "اسکول") {
+                                DashboardCard(
+                                    "میری اسکول جماعت کی حاضری",
+                                    "صرف اپنی مقررہ اسکول جماعت کے طلبہ کی حاضری"
+                                ) {
+                                    selectedPage = "اسکول"
+                                }
+                            } else {
+                                DashboardCard(
+                                    "میری جماعت کی حاضری",
+                                    "اپنی مقررہ مدرسے کی جماعت کے طلبہ کی حاضری"
+                                ) {
+                                    selectedPage = "استاد کی اپنی جماعت"
+                                }
                             }
 
                             DashboardCard(
