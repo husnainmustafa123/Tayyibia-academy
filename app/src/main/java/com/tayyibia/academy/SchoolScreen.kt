@@ -101,7 +101,8 @@ private data class SchoolAssignmentTeacher(
     @SerialName("user_id")
     val userId: String? = null,
     @SerialName("is_active")
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val department: String = ""
 )
 
 @Serializable
@@ -183,8 +184,6 @@ fun SchoolScreen(
     var reportMode by remember { mutableStateOf(false) }
 
     var showTeacherAssignment by remember { mutableStateOf(false) }
-    var showAddClass by remember { mutableStateOf(false) }
-    var showAddStudent by remember { mutableStateOf(false) }
 
     val selectedDate = runCatching {
         LocalDate.of(selectedYear, selectedMonth, selectedDay).toString()
@@ -254,6 +253,10 @@ fun SchoolScreen(
                     }
                     .decodeList<SchoolAssignmentTeacher>()
                     .firstOrNull() ?: throw Exception("استاد کا ریکارڈ نہیں ملا")
+
+                if (teacher.department != "اسکول") {
+                    throw Exception("یہ سہولت صرف اسکول کے استاد کے لیے ہے")
+                }
 
                 val assignment = supabase.from("teacher_school_class_assignments")
                     .select {
@@ -537,15 +540,6 @@ fun SchoolScreen(
                         color = SchoolGreen
                     )
 
-                    if (canManage && !attendanceMode && !reportMode) {
-                        Button(
-                            onClick = { showAddStudent = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("طالب علم شامل کریں")
-                        }
-                    }
-
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -798,7 +792,7 @@ private fun SchoolTeacherAssignmentDialogV2(
             teachers = supabase.from("teachers")
                 .select()
                 .decodeList<SchoolAssignmentTeacher>()
-                .filter { it.isActive && it.userId != null }
+                .filter { it.isActive && it.userId != null && it.department == "اسکول" }
 
             sections = supabase.from("school_sections")
                 .select()
