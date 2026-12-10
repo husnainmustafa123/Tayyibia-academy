@@ -30,7 +30,8 @@ private val TeacherCream = Color(0xFFFFF8E7)
 private val teacherDepartments = listOf(
     "شعبہ حفظ",
     "شعبہ ناظرہ",
-    "شعبہ درس نظامی"
+    "شعبہ درس نظامی",
+    "اسکول"
 )
 
 private val teacherShifts = listOf("فجر", "صبح", "ظہر", "عشاء", "مطالعہ")
@@ -75,6 +76,26 @@ data class TeacherClassAssignment(
     @SerialName("class_id") val classId: String
 )
 
+// اسکول کے سیکشن، جماعت اور استاد کی الگ اسائنمنٹ
+@Serializable
+data class TeacherSchoolSection(
+    val id: String,
+    @SerialName("section_name") val sectionName: String
+)
+
+@Serializable
+data class TeacherSchoolClass(
+    val id: String,
+    @SerialName("section_id") val sectionId: String,
+    @SerialName("class_name") val className: String
+)
+
+@Serializable
+data class TeacherSchoolClassAssignment(
+    @SerialName("teacher_id") val teacherId: String,
+    @SerialName("school_class_id") val schoolClassId: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeachersScreen(
@@ -87,6 +108,9 @@ fun TeachersScreen(
     var shiftAssignments by remember { mutableStateOf(emptyList<TeacherShiftAssignment>()) }
     var classes by remember { mutableStateOf(emptyList<TeacherAcademyClass>()) }
     var classAssignments by remember { mutableStateOf(emptyList<TeacherClassAssignment>()) }
+    var schoolSections by remember { mutableStateOf(emptyList<TeacherSchoolSection>()) }
+    var schoolClasses by remember { mutableStateOf(emptyList<TeacherSchoolClass>()) }
+    var schoolClassAssignments by remember { mutableStateOf(emptyList<TeacherSchoolClassAssignment>()) }
     var attendanceRecords by remember { mutableStateOf(emptyList<TeacherAttendanceRecord>()) }
 
     var showAttendance by remember { mutableStateOf(startWithAttendance) }
@@ -112,6 +136,12 @@ fun TeachersScreen(
     var classTeacher by remember { mutableStateOf<TeacherRecord?>(null) }
     var selectedClassId by remember { mutableStateOf("") }
     var classMenu by remember { mutableStateOf(false) }
+
+    var schoolClassTeacher by remember { mutableStateOf<TeacherRecord?>(null) }
+    var selectedSchoolSectionId by remember { mutableStateOf("") }
+    var selectedSchoolClassId by remember { mutableStateOf("") }
+    var schoolSectionMenu by remember { mutableStateOf(false) }
+    var schoolClassMenu by remember { mutableStateOf(false) }
 
     var selectedDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var selectedShift by remember { mutableStateOf("فجر") }
@@ -150,6 +180,12 @@ fun TeachersScreen(
                     .decodeList<TeacherAcademyClass>()
                 classAssignments = supabase.from("teacher_class_assignments").select()
                     .decodeList<TeacherClassAssignment>()
+                schoolSections = supabase.from("school_sections").select()
+                    .decodeList<TeacherSchoolSection>()
+                schoolClasses = supabase.from("school_classes").select()
+                    .decodeList<TeacherSchoolClass>()
+                schoolClassAssignments = supabase.from("teacher_school_class_assignments").select()
+                    .decodeList<TeacherSchoolClassAssignment>()
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہوا: ${e.message}"
             }
@@ -456,6 +492,13 @@ fun TeachersScreen(
                             val id = t.id.orEmpty()
                             val assignedClass = classAssignments.firstOrNull { it.teacherId == id }
                                 ?.let { a -> classes.firstOrNull { it.id == a.classId } }
+                            val schoolAssignment = schoolClassAssignments.firstOrNull { it.teacherId == id }
+                            val assignedSchoolClass = schoolAssignment?.let { a ->
+                                schoolClasses.firstOrNull { it.id == a.schoolClassId }
+                            }
+                            val assignedSchoolSection = assignedSchoolClass?.let { c ->
+                                schoolSections.firstOrNull { it.id == c.sectionId }
+                            }
                             val shifts = shiftAssignments.filter { it.teacherId == id }.joinToString("، ") { it.shift }
                             Card(
                                 Modifier.fillMaxWidth().padding(vertical = 5.dp)
@@ -466,7 +509,12 @@ fun TeachersScreen(
                                     Text("والد کا نام: ${t.fatherName.orEmpty()}")
                                     Text("شعبہ: ${t.department}")
                                     Text("فون: ${t.phone.orEmpty()}")
-                                    Text("جماعت: ${assignedClass?.className ?: "ابھی مقرر نہیں"}")
+                                    if (t.department == "اسکول") {
+                                        Text("سیکشن: ${assignedSchoolSection?.sectionName ?: "ابھی مقرر نہیں"}")
+                                        Text("اسکول جماعت: ${assignedSchoolClass?.className ?: "ابھی مقرر نہیں"}")
+                                    } else {
+                                        Text("جماعت: ${assignedClass?.className ?: "ابھی مقرر نہیں"}")
+                                    }
                                     Text("شفٹیں: ${shifts.ifBlank { "مقرر نہیں" }}")
                                     Row {
                                         TextButton(onClick = {
@@ -482,8 +530,14 @@ fun TeachersScreen(
                                             selectedShifts = shiftAssignments.filter { it.teacherId == id }.map { it.shift }.toSet()
                                         }) { Text("شفٹیں") }
                                         TextButton(onClick = {
-                                            classTeacher = t
-                                            selectedClassId = assignedClass?.id.orEmpty()
+                                            if (t.department == "اسکول") {
+                                                schoolClassTeacher = t
+                                                selectedSchoolClassId = assignedSchoolClass?.id.orEmpty()
+                                                selectedSchoolSectionId = assignedSchoolClass?.sectionId.orEmpty()
+                                            } else {
+                                                classTeacher = t
+                                                selectedClassId = assignedClass?.id.orEmpty()
+                                            }
                                         }) { Text("جماعت مقرر کریں") }
                                         TextButton(
                                             onClick = {
@@ -570,10 +624,8 @@ fun TeachersScreen(
                                     set("phone", phone.trim())
                                     set("department", department)
                                 }) { filter { eq("id", teacherId) } }
-                                // شعبہ بدلنے پر پرانی جماعت کا تعلق ختم کیا جاتا ہے۔
-                                supabase.from("teacher_class_assignments").delete {
-                                    filter { eq("teacher_id", teacherId) }
-                                }
+                                // پرانی جماعت کی اسائنمنٹ محفوظ رہتی ہے؛ متعلقہ شعبے کا نظام
+                                // صرف اپنی اسائنمنٹ استعمال کرے گا۔
                             }
                             showTeacherForm = false
                             reloadAll()
@@ -685,6 +737,99 @@ fun TeachersScreen(
                 }) { Text("محفوظ کریں") }
             },
             dismissButton = { TextButton(onClick = { classTeacher = null }) { Text("منسوخ") } }
+        )
+    }
+
+    schoolClassTeacher?.let { t ->
+        val sectionClasses = schoolClasses.filter { it.sectionId == selectedSchoolSectionId }
+        AlertDialog(
+            onDismissRequest = { if (!saving) schoolClassTeacher = null },
+            title = { Text("${t.fullName} کی اسکول جماعت") },
+            text = {
+                Column {
+                    Text("پہلے سیکشن، پھر اس کی ایک جماعت منتخب کریں۔")
+                    Box {
+                        OutlinedButton(
+                            onClick = { schoolSectionMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                schoolSections.firstOrNull { it.id == selectedSchoolSectionId }?.sectionName
+                                    ?: "سیکشن منتخب کریں"
+                            )
+                        }
+                        DropdownMenu(schoolSectionMenu, { schoolSectionMenu = false }) {
+                            schoolSections.forEach { section ->
+                                DropdownMenuItem(
+                                    text = { Text(section.sectionName) },
+                                    onClick = {
+                                        selectedSchoolSectionId = section.id
+                                        selectedSchoolClassId = ""
+                                        schoolSectionMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box {
+                        OutlinedButton(
+                            onClick = { if (selectedSchoolSectionId.isNotBlank()) schoolClassMenu = true },
+                            enabled = selectedSchoolSectionId.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                sectionClasses.firstOrNull { it.id == selectedSchoolClassId }?.className
+                                    ?: "جماعت منتخب کریں"
+                            )
+                        }
+                        DropdownMenu(schoolClassMenu, { schoolClassMenu = false }) {
+                            sectionClasses.forEach { schoolClass ->
+                                DropdownMenuItem(
+                                    text = { Text(schoolClass.className) },
+                                    onClick = {
+                                        selectedSchoolClassId = schoolClass.id
+                                        schoolClassMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving && selectedSchoolSectionId.isNotBlank() &&
+                        selectedSchoolClassId.isNotBlank(),
+                    onClick = {
+                        val teacherId = t.id ?: return@TextButton
+                        scope.launch {
+                            saving = true
+                            try {
+                                // ہر اسکول استاد کی صرف ایک فعال جماعت مقرر ہوگی۔
+                                supabase.from("teacher_school_class_assignments").delete {
+                                    filter { eq("teacher_id", teacherId) }
+                                }
+                                supabase.from("teacher_school_class_assignments").insert(
+                                    TeacherSchoolClassAssignment(
+                                        teacherId = teacherId,
+                                        schoolClassId = selectedSchoolClassId
+                                    )
+                                )
+                                schoolClassTeacher = null
+                                reloadAll()
+                                message = "اسکول استاد کی جماعت محفوظ ہوگئی"
+                            } catch (e: Exception) {
+                                message = "اسکول جماعت محفوظ نہیں ہوئی: ${e.message}"
+                            }
+                            saving = false
+                        }
+                    }
+                ) { Text("محفوظ کریں", color = TeacherGreen) }
+            },
+            dismissButton = {
+                TextButton(onClick = { schoolClassTeacher = null }) { Text("منسوخ") }
+            }
         )
     }
 
