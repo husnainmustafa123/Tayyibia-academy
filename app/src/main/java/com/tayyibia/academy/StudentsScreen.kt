@@ -190,10 +190,16 @@ fun StudentsScreen(
 
     fun saveStudent() {
         if (rollNumber.isBlank() || studentName.isBlank() || fatherName.isBlank() ||
-            schoolClass.isBlank() || selectedSchoolSection == null ||
             dateOfBirth.isBlank() || admissionDate.isBlank()
         ) {
-            message = "تمام ضروری معلومات درج کریں، اسکول شعبہ بھی منتخب کریں"
+            message = "نام، والد کا نام، رول نمبر اور تاریخیں درج کریں"
+            return
+        }
+
+        // مدرسے کے طلبہ کے لیے اسکول سیکشن لازمی نہیں۔
+        // اگر اسکول سیکشن منتخب کیا جائے تو کلاس کا نام بھی لازمی ہوگا۔
+        if ((selectedSchoolSection == null) != schoolClass.isBlank()) {
+            message = "اسکول سیکشن اور اسکول کلاس دونوں منتخب/درج کریں، یا دونوں خالی چھوڑ دیں"
             return
         }
 
@@ -232,9 +238,9 @@ fun StudentsScreen(
                 val dob = "${dobParts[2]}-${dobParts[1]}-${dobParts[0]}"
                 val admission = "${admissionParts[2]}-${admissionParts[1]}-${admissionParts[0]}"
 
-                val schoolSection = selectedSchoolSection
-                    ?: throw Exception("اسکول شعبہ منتخب کریں")
-                val linkedSchoolClass = findOrCreateSchoolClass(schoolSection, schoolClass)
+                val linkedSchoolClass = selectedSchoolSection?.let { section ->
+                    findOrCreateSchoolClass(section, schoolClass)
+                }
 
                 val record = StudentRecord(
                     id = editingStudent?.id,
@@ -244,8 +250,8 @@ fun StudentsScreen(
                     className = className,
                     department = department,
                     rollNumber = rollNumber.trim(),
-                    schoolClass = linkedSchoolClass.className,
-                    schoolClassId = linkedSchoolClass.id,
+                    schoolClass = linkedSchoolClass?.className,
+                    schoolClassId = linkedSchoolClass?.id,
                     dateOfBirth = dob,
                     admissionDate = admission,
                     imageUrl = imageUrl
@@ -402,7 +408,7 @@ fun StudentsScreen(
                     )
 
                     Spacer(Modifier.height(8.dp))
-                    Text("اسکول شعبہ منتخب کریں", color = StudentGreen, fontWeight = FontWeight.Bold)
+                    Text("اسکول کی معلومات (صرف اسکول کے طلبہ کے لیے)", color = StudentGreen, fontWeight = FontWeight.Bold)
                     Box {
                         OutlinedButton(onClick = { showSectionMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedSchoolSection?.sectionName ?: "فاؤنڈیشن / پرائمری / سیکنڈری")
@@ -427,7 +433,7 @@ fun StudentsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "کلاس پہلے سے موجود ہو تو اسی میں بچہ شامل ہوگا، ورنہ نئی کلاس بن جائے گی۔",
+                        "اسکول سیکشن اور کلاس صرف اسکول کے طالب علم کے لیے درج کریں۔ کلاس پہلے سے موجود ہو تو اسی میں طالب علم شامل ہوگا۔",
                         color = StudentGreen,
                         fontSize = 12.sp
                     )
