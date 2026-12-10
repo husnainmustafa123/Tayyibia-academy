@@ -66,6 +66,19 @@ data class SchoolStudentRow(
 )
 
 @Serializable
+data class SchoolStudentInsert(
+    @SerialName("full_name") val fullName: String,
+    @SerialName("father_name") val fatherName: String,
+    @SerialName("phone") val phone: String? = null,
+    @SerialName("roll_number") val rollNumber: String,
+    @SerialName("department") val department: String = "اسکول",
+    @SerialName("class_name") val className: String,
+    @SerialName("school_class") val schoolClass: String,
+    @SerialName("school_class_id") val schoolClassId: String,
+    @SerialName("is_active") val isActive: Boolean = true
+)
+
+@Serializable
 private data class SchoolStudentId(
     val id: String
 )
@@ -184,6 +197,11 @@ fun SchoolScreen(
     var reportMode by remember { mutableStateOf(false) }
 
     var showTeacherAssignment by remember { mutableStateOf(false) }
+    var showAddStudent by remember { mutableStateOf(false) }
+    var newStudentName by remember { mutableStateOf("") }
+    var newStudentFather by remember { mutableStateOf("") }
+    var newStudentPhone by remember { mutableStateOf("") }
+    var newStudentRoll by remember { mutableStateOf("") }
 
     val selectedDate = runCatching {
         LocalDate.of(selectedYear, selectedMonth, selectedDay).toString()
@@ -540,6 +558,20 @@ fun SchoolScreen(
                         color = SchoolGreen
                     )
 
+                    if (canManage && !attendanceMode && !reportMode) {
+                        Button(
+                            onClick = {
+                                newStudentName = ""
+                                newStudentFather = ""
+                                newStudentPhone = ""
+                                newStudentRoll = ""
+                                showAddStudent = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = SchoolGreen)
+                        ) { Text("＋ نیا طالب علم شامل کریں") }
+                    }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -713,6 +745,101 @@ fun SchoolScreen(
         SchoolTeacherAssignmentDialogV2(
             supabase = supabase,
             onDismiss = { showTeacherAssignment = false }
+        )
+    }
+
+    if (showAddStudent) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) showAddStudent = false },
+            title = { Text("اسکول میں نیا طالب علم شامل کریں") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(max = 430.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text("جماعت: ${selectedClass?.className.orEmpty()}", color = SchoolGreen)
+                    OutlinedTextField(
+                        value = newStudentRoll,
+                        onValueChange = { newStudentRoll = it },
+                        label = { Text("رول نمبر") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newStudentName,
+                        onValueChange = { newStudentName = it },
+                        label = { Text("طالب علم کا نام") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newStudentFather,
+                        onValueChange = { newStudentFather = it },
+                        label = { Text("والد کا نام") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newStudentPhone,
+                        onValueChange = { newStudentPhone = it },
+                        label = { Text("رابطہ نمبر (اختیاری)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving && newStudentRoll.isNotBlank() &&
+                        newStudentName.isNotBlank() && newStudentFather.isNotBlank() &&
+                        selectedClass != null,
+                    onClick = {
+                        scope.launch {
+                            saving = true
+                            message = ""
+                            try {
+                                val schoolClass = selectedClass
+                                    ?: throw Exception("اسکول جماعت منتخب نہیں")
+                                val cleanRoll = newStudentRoll.trim()
+                                val duplicate = supabase.from("students").select {
+                                    filter { eq("roll_number", cleanRoll) }
+                                }.decodeList<SchoolStudentRow>().isNotEmpty()
+                                if (duplicate) throw Exception("یہ رول نمبر پہلے سے موجود ہے")
+
+                                supabase.from("students").insert(
+                                    SchoolStudentInsert(
+                                        fullName = newStudentName.trim(),
+                                        fatherName = newStudentFather.trim(),
+                                        phone = newStudentPhone.trim().ifBlank { null },
+                                        rollNumber = cleanRoll,
+                                        className = schoolClass.className,
+                                        schoolClass = schoolClass.className,
+                                        schoolClassId = schoolClass.id
+                                    )
+                                )
+                                showAddStudent = false
+                                newStudentName = ""
+                                newStudentFather = ""
+                                newStudentPhone = ""
+                                newStudentRoll = ""
+                                loadClassData(schoolClass.id)
+                                message = "طالب علم کامیابی سے شامل ہوگیا"
+                            } catch (e: Exception) {
+                                message = "طالب علم شامل نہیں ہوا: ${e.message}"
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    }
+                ) { Text(if (saving) "محفوظ ہو رہا ہے..." else "محفوظ کریں") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !saving,
+                    onClick = { showAddStudent = false }
+                ) { Text("منسوخ") }
+            }
         )
     }
 }
