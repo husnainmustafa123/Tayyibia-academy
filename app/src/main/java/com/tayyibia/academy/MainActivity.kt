@@ -491,8 +491,6 @@ fun DashboardScreen(
     assignedDepartment = academyClass.department
     assignedClass = academyClass.className
                 }
-                
-                }
             } catch (e: Exception) {
                 assignmentMessage = e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
             } finally {
