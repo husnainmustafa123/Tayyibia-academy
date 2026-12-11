@@ -198,9 +198,12 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 assignments = result.third.first
                 departmentAssignments = result.third.second
 
-                selectedClassByTeacher = result.third.first.associate {
-                    it.teacherId to it.schoolClassId
-                }
+                val schoolAssignmentRows: List<TeacherSchoolAssignmentRow> =
+    result.third.first
+
+selectedClassByTeacher = schoolAssignmentRows.associate { assignment ->
+    assignment.teacherId to assignment.schoolClassId
+}
 
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
