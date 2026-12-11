@@ -540,7 +540,7 @@ fun DashboardScreen(
                     .select()
                     .decodeList<StudentRecord>()
 
-                searchResults = allStudents.filter { student ->
+                                searchResults = allStudents.filter { student ->
                     student.fullName.contains(
                         query.trim(),
                         ignoreCase = true
@@ -548,4 +548,6 @@ fun DashboardScreen(
                     student.rollNumber.orEmpty().contains(
                         query.trim(),
                         ignoreCase = true
+                    )
+                                }
                
