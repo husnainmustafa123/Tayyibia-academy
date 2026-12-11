@@ -39,6 +39,9 @@ private val teacherShifts = listOf(
 )
 
 @Serializable
+data class TeacherScreenProfile(val role: String)
+
+@Serializable
 data class TeacherRecord(
     val id: String? = null,
     @SerialName("full_name") val fullName: String,
@@ -102,6 +105,10 @@ fun TeachersScreen(
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var isSuperAdmin by remember { mutableStateOf(false) }
+    var showRenameClasses by remember { mutableStateOf(false) }
+    var renameClassTarget by remember { mutableStateOf<TeacherAcademyClass?>(null) }
+    var renameClassName by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
 
     var showInactive by remember { mutableStateOf(false) }
@@ -159,6 +166,16 @@ fun TeachersScreen(
             loading = true
             message = ""
             try {
+                val currentUserId = supabase.auth.currentUserOrNull()?.id
+                isSuperAdmin = if (currentUserId == null) {
+                    false
+                } else {
+                    supabase.from("profiles").select {
+                        filter { eq("id", currentUserId) }
+                    }.decodeList<TeacherScreenProfile>()
+                        .firstOrNull()?.role == "super_admin"
+                }
+
                 teachers = supabase.from("teachers")
                     .select()
                     .decodeList<TeacherRecord>()
@@ -594,6 +611,15 @@ fun TeachersScreen(
                         Text("＋ نیا استاد شامل کریں")
                     }
 
+                    if (isSuperAdmin) {
+                        OutlinedButton(
+                            onClick = { showRenameClasses = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("حفظ / ناظرہ کی جماعتوں کے نام تبدیل کریں")
+                        }
+                    }
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             onClick = {
@@ -915,6 +941,122 @@ fun TeachersScreen(
                 TextButton(
                     onClick = { showTeacherForm = false }
                 ) {
+                    Text("منسوخ")
+                }
+            }
+        )
+    }
+
+    if (showRenameClasses && isSuperAdmin) {
+        val renameableClasses = classes.filter {
+            it.department == "شعبہ حفظ" || it.department == "شعبہ ناظرہ"
+        }.sortedWith(compareBy<TeacherAcademyClass> { it.department }.thenBy { it.className })
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!saving) {
+                    showRenameClasses = false
+                    renameClassTarget = null
+                }
+            },
+            title = { Text("حفظ / ناظرہ کی جماعتوں کے نام") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        "صرف مرکزی منتظم جماعت کا نام تبدیل کر سکتا ہے۔ طلبہ، حاضری اور استاد کی اسائنمنٹ جماعت کے ریکارڈ ID کے ساتھ محفوظ رہیں گے۔",
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    renameableClasses.forEach { academyClass ->
+                        Card(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        ) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(
+                                    academyClass.department,
+                                    color = TeacherGreen,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(academyClass.className)
+                                TextButton(
+                                    onClick = {
+                                        renameClassTarget = academyClass
+                                        renameClassName = academyClass.className
+                                    }
+                                ) {
+                                    Text("نام تبدیل کریں")
+                                }
+                            }
+                        }
+                    }
+                    if (renameableClasses.isEmpty()) {
+                        Text("حفظ یا ناظرہ کی کوئی جماعت موجود نہیں۔")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRenameClasses = false
+                    renameClassTarget = null
+                }) { Text("بند کریں") }
+            }
+        )
+    }
+
+    renameClassTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!saving) renameClassTarget = null
+            },
+            title = { Text("جماعت کا نام تبدیل کریں") },
+            text = {
+                Column {
+                    Text(target.department, color = TeacherGreen)
+                    OutlinedTextField(
+                        value = renameClassName,
+                        onValueChange = { renameClassName = it },
+                        label = { Text("نیا جماعت نام") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving && renameClassName.isNotBlank() &&
+                        renameClassName.trim() != target.className,
+                    onClick = {
+                        if (!isSuperAdmin) {
+                            message = "صرف مرکزی منتظم یہ تبدیلی کر سکتا ہے"
+                            renameClassTarget = null
+                            return@TextButton
+                        }
+                        scope.launch {
+                            saving = true
+                            try {
+                                // Update by immutable class UUID. Related student,
+                                // attendance and assignment foreign keys stay intact.
+                                supabase.from("academy_classes").update({
+                                    set("class_name", renameClassName.trim())
+                                }) {
+                                    filter { eq("id", target.id) }
+                                }
+                                message = "جماعت کا نام کامیابی سے تبدیل ہوگیا"
+                                renameClassTarget = null
+                                showRenameClasses = false
+                                reloadAll()
+                            } catch (e: Exception) {
+                                message = "جماعت کا نام تبدیل نہیں ہوا: ${e.message}"
+                            }
+                            saving = false
+                        }
+                    }
+                ) { Text("محفوظ کریں") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameClassTarget = null }) {
                     Text("منسوخ")
                 }
             }
