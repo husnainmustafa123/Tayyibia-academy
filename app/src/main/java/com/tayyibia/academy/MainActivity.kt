@@ -53,6 +53,13 @@ private data class TeacherAccountLink(
     val department: String
 )
 
+// استاد کی ہر مقررہ مدرسہ جماعت
+private data class DashboardMadrasaAssignment(
+    val department: String,
+    val classId: String,
+    val className: String
+)
+
 // اسکول استاد کی مقررہ جماعت
 @Serializable
 private data class DashboardSchoolAssignment(
@@ -344,8 +351,14 @@ fun DashboardScreen(
     var selectedDepartment by remember { mutableStateOf("") }
     var selectedClass by remember { mutableStateOf("") }
 
-    var assignedDepartment by remember { mutableStateOf("") }
-    var assignedClass by remember { mutableStateOf("") }
+    var assignedMadrasaClasses by remember {
+        mutableStateOf(emptyList<DashboardMadrasaAssignment>())
+    }
+    var assignedSchoolClass by remember {
+        mutableStateOf<DashboardSchoolClass?>(null)
+    }
+    var selectedTeacherDepartment by remember { mutableStateOf("") }
+    var selectedTeacherClass by remember { mutableStateOf("") }
 
     var assignmentLoading by remember { mutableStateOf(false) }
     var assignmentMessage by remember { mutableStateOf("") }
@@ -427,11 +440,13 @@ fun DashboardScreen(
     val canManageSchool =
         hasPermission("manage_school")
 
-    // استاد کی مقررہ جماعت حاصل کریں؛ اسکول اور مدرسہ الگ نظام ہیں
+    // استاد کی تمام مقررہ مدرسہ جماعتیں اور الگ اسکول جماعت حاصل کریں
     LaunchedEffect(userId, role) {
         if (isTeacher) {
             assignmentLoading = true
             assignmentMessage = ""
+            assignedMadrasaClasses = emptyList()
+            assignedSchoolClass = null
             try {
                 val teacher = supabase.from("teachers").select {
                     filter {
@@ -441,58 +456,65 @@ fun DashboardScreen(
                 }.decodeList<TeacherAccountLink>().firstOrNull()
                     ?: throw Exception("آپ کا استاد ریکارڈ یا اکاؤنٹ لنک موجود نہیں")
 
-                if (teacher.department == "اسکول") {
-                    assignedDepartment = "اسکول"
-                    val assignment = supabase
+                val departmentRows = supabase
+                    .from("teacher_department_assignments")
+                    .select {
+                        filter { eq("teacher_id", teacher.id) }
+                    }
+                    .decodeList<TeacherDepartmentAssignment>()
+
+                val madrasaRows = departmentRows.filter {
+                    it.department != "اسکول" && !it.classId.isNullOrBlank()
+                }
+                if (madrasaRows.isNotEmpty()) {
+                    val academyClasses = supabase
+                        .from("academy_classes")
+                        .select()
+                        .decodeList<TeacherAcademyClass>()
+
+                    assignedMadrasaClasses = madrasaRows.mapNotNull { row ->
+                        val academyClass = academyClasses.firstOrNull {
+                            it.id == row.classId && it.department == row.department
+                        }
+                        academyClass?.let {
+                            DashboardMadrasaAssignment(
+                                department = row.department,
+                                classId = it.id,
+                                className = it.className
+                            )
+                        }
+                    }.distinctBy { it.department }
+                }
+
+                // اسکول کی جماعت صرف اسی وقت لوڈ ہو جب استاد کو اسکول شعبہ بھی دیا گیا ہو
+                val hasSchoolAssignment = departmentRows.any {
+                    it.department == "اسکول"
+                }
+                if (hasSchoolAssignment) {
+                    val schoolAssignment = supabase
                         .from("teacher_school_class_assignments")
                         .select {
                             filter { eq("teacher_id", teacher.id) }
                         }
                         .decodeList<DashboardSchoolAssignment>()
                         .firstOrNull()
-                        ?: throw Exception("آپ کو ابھی اسکول کی کوئی جماعت مقرر نہیں کی گئی")
 
-                    val schoolClass = supabase
-                        .from("school_classes")
-                        .select {
-                            filter { eq("id", assignment.schoolClassId) }
-                        }
-                        .decodeList<DashboardSchoolClass>()
-                        .firstOrNull()
-                        ?: throw Exception("آپ کی مقررہ اسکول جماعت نہیں ملی")
+                    if (schoolAssignment != null) {
+                        assignedSchoolClass = supabase
+                            .from("school_classes")
+                            .select {
+                                filter { eq("id", schoolAssignment.schoolClassId) }
+                            }
+                            .decodeList<DashboardSchoolClass>()
+                            .firstOrNull()
+                    }
+                }
 
-                    assignedClass = schoolClass.className
-                
-} else {
-    val teacherAssignments = supabase
-        .from("teacher_department_assignments")
-        .select {
-            filter {
-                eq("teacher_id", teacher.id)
-            }
-        }
-        .decodeList<TeacherDepartmentAssignment>()
-
-    val assignment = teacherAssignments.firstOrNull {
-        it.department != "اسکول" && it.classId != null
-    } ?: throw Exception("آپ کی کوئی مدرسہ جماعت مقرر نہیں کی گئی")
-
-    val academyClass = supabase
-        .from("academy_classes")
-        .select {
-            filter {
-                eq("id", assignment.classId!!)
-            }
-        }
-        .decodeList<TeacherAcademyClass>()
-        .firstOrNull()
-        ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
-
-    assignedDepartment = academyClass.department
-    assignedClass = academyClass.className
+                if (assignedMadrasaClasses.isEmpty() && assignedSchoolClass == null) {
+                    throw Exception("آپ کو ابھی کوئی مدرسہ یا اسکول جماعت مقرر نہیں کی گئی")
                 }
             } catch (e: Exception) {
-                assignmentMessage = e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
+                assignmentMessage = e.message ?: "استاد کی مقررہ جماعتیں حاصل نہیں ہو سکیں"
             } finally {
                 assignmentLoading = false
             }
@@ -551,7 +573,7 @@ fun DashboardScreen(
             when (selectedPage) {
 
                 "اسکول" -> {
-                    if (canManageSchool || isTeacher) {
+                    if (canManageSchool || (isTeacher && assignedSchoolClass != null)) {
                         SchoolScreen(
                             supabase = supabase,
                             onBack = {
@@ -645,16 +667,16 @@ fun DashboardScreen(
                             CircularProgressIndicator(color = Green)
                         }
                     } else if (
-                        assignedDepartment.isBlank() ||
-                        assignedClass.isBlank()
+                        selectedTeacherDepartment.isBlank() ||
+                        selectedTeacherClass.isBlank()
                     ) {
                         AccessDeniedScreen {
                             selectedPage = "ڈیش بورڈ"
                         }
                     } else {
                         AttendanceScreen(
-                            department = assignedDepartment,
-                            className = assignedClass,
+                            department = selectedTeacherDepartment,
+                            className = selectedTeacherClass,
                             onBack = {
                                 selectedPage = "ڈیش بورڈ"
                             }
@@ -802,26 +824,32 @@ fun DashboardScreen(
                                     textAlign = TextAlign.Center
                                 )
                             } else {
-                                Text(
-                                    "مقررہ جماعت: $assignedClass",
-                                    color = Green,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            if (assignedDepartment == "اسکول") {
-                                DashboardCard(
-                                    "میری اسکول جماعت کی حاضری",
-                                    "صرف اپنی مقررہ اسکول جماعت کے طلبہ کی حاضری"
-                                ) {
-                                    selectedPage = "اسکول"
+                                if (assignedMadrasaClasses.isNotEmpty()) {
+                                    Text(
+                                        "مدرسے کی مقررہ جماعتیں",
+                                        color = Green,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 19.sp
+                                    )
+                                    assignedMadrasaClasses.forEach { assignment ->
+                                        DashboardCard(
+                                            "${assignment.department} — ${assignment.className}",
+                                            "اس مقررہ مدرسہ جماعت کے طلبہ کی حاضری"
+                                        ) {
+                                            selectedTeacherDepartment = assignment.department
+                                            selectedTeacherClass = assignment.className
+                                            selectedPage = "استاد کی اپنی جماعت"
+                                        }
+                                    }
                                 }
-                            } else {
-                                DashboardCard(
-                                    "میری جماعت کی حاضری",
-                                    "اپنی مقررہ مدرسے کی جماعت کے طلبہ کی حاضری"
-                                ) {
-                                    selectedPage = "استاد کی اپنی جماعت"
+
+                                if (assignedSchoolClass != null) {
+                                    DashboardCard(
+                                        "میری اسکول جماعت کی حاضری",
+                                        "صرف اپنی مقررہ اسکول جماعت کے طلبہ کی حاضری"
+                                    ) {
+                                        selectedPage = "اسکول"
+                                    }
                                 }
                             }
 
@@ -831,7 +859,6 @@ fun DashboardScreen(
                             ) {
                                 selectedPage = "میری حاضری"
                             }
-
                         } else if (permissionLoading) {
 
                             CircularProgressIndicator(color = Green)
