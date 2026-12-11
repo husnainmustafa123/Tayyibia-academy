@@ -540,7 +540,7 @@ fun DashboardScreen(
                     .select()
                     .decodeList<StudentRecord>()
 
-                                searchResults = allStudents.filter { student ->
+                searchResults = allStudents.filter { student ->
                     student.fullName.contains(
                         query.trim(),
                         ignoreCase = true
@@ -549,5 +549,740 @@ fun DashboardScreen(
                         query.trim(),
                         ignoreCase = true
                     )
+                }
+
+                if (searchResults.isEmpty()) {
+                    searchMessage = "کوئی طالب علم نہیں ملا"
+                }
+
+            } catch (e: Exception) {
+                searchMessage = "تلاش نہیں ہو سکی: ${e.message}"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Surface(
+            Modifier.fillMaxSize(),
+            color = Cream
+        ) {
+            when (selectedPage) {
+
+                "اسکول" -> {
+                    if (canManageSchool || (isTeacher && assignedSchoolClass != null)) {
+                        SchoolScreen(
+                            supabase = supabase,
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "شعبہ جات" -> {
+                    if (canViewStudents) {
+                        DepartmentsScreen(
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            },
+                            onClassSelected = { dep, cls ->
+                                selectedDepartment = dep
+                                selectedClass = cls
+                                selectedPage = "طلبہ"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "طلبہ" -> {
+                    if (canViewStudents) {
+                        StudentsScreen(
+                            department = selectedDepartment,
+                            className = selectedClass,
+                            onBack = {
+                                selectedPage = "شعبہ جات"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "حاضری کے شعبہ جات" -> {
+                    if (canManageStudentAttendance) {
+                        DepartmentsScreen(
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            },
+                            onClassSelected = { dep, cls ->
+                                selectedDepartment = dep
+                                selectedClass = cls
+                                selectedPage = "طلبہ کی حاضری"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "طلبہ کی حاضری" -> {
+                    if (canManageStudentAttendance) {
+                        AttendanceScreen(
+                            department = selectedDepartment,
+                            className = selectedClass,
+                            onBack = {
+                                selectedPage =
+                                    "حاضری کے شعبہ جات"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "استاد کی اپنی جماعت" -> {
+                    if (assignmentLoading) {
+                        Box(
+                            Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = Green)
+                        }
+                    } else if (
+                        selectedTeacherDepartment.isBlank() ||
+                        selectedTeacherClass.isBlank()
+                    ) {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    } else {
+                        AttendanceScreen(
+                            department = selectedTeacherDepartment,
+                            className = selectedTeacherClass,
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            }
+                        )
+                    }
+                }
+
+                "میری حاضری" -> {
+                    TeacherOwnAttendanceScreen(
+                        userId = userId,
+                        onBack = {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    )
+                }
+
+                "اساتذہ کا نظام" -> {
+                    if (canViewTeachers) {
+                        TeacherManagementMenu(
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            },
+                            onTeacherData = {
+                                selectedPage = "اساتذہ کی تعداد"
+                            },
+                            onTeacherAttendance = {
+                                selectedPage = "اساتذہ کی حاضری"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "اساتذہ کی تعداد" -> {
+                    if (
+                        hasPermission("view_teachers") ||
+                        hasPermission("manage_teachers")
+                    ) {
+                        TeachersScreen(
+                            onBack = {
+                                selectedPage = "اساتذہ کا نظام"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "اساتذہ کی حاضری" -> {
+                    if (hasPermission("mark_teacher_attendance")) {
+                        TeachersScreen(
+                            startWithAttendance = true,
+                            onBack = {
+                                selectedPage = "اساتذہ کا نظام"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                "صارفین اور اجازتیں" -> {
+                    if (isSuperAdmin) {
+                        UsersScreen(
+                            onBack = {
+                                selectedPage = "ڈیش بورڈ"
+                            }
+                        )
+                    } else {
+                        AccessDeniedScreen {
+                            selectedPage = "ڈیش بورڈ"
+                        }
+                    }
+                }
+
+                else -> {
+                    Column(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = Green
+                            ),
+                            shape = RoundedCornerShape(22.dp)
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "دارالعلوم طیبیہ طاہریہ اکیڈمی",
+                                    color = Color.White,
+                                    fontSize = 23.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+
+                                Spacer(Modifier.height(10.dp))
+
+                                Text(
+                                    when {
+                                        isSuperAdmin ->
+                                            "سپر ایڈمن ڈیش بورڈ"
+                                        isAdmin ->
+                                            "ایڈمن ڈیش بورڈ"
+                                        else ->
+                                            "استاد کا ڈیش بورڈ"
+                                    },
+                                    color = Gold,
+                                    fontSize = 18.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(24.dp))
+
+                        Text(
+                            "ڈیش بورڈ",
+                            color = Green,
+                            fontSize = 27.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(Modifier.height(20.dp))
+
+                        if (isTeacher) {
+
+                            if (assignmentLoading) {
+                                CircularProgressIndicator(color = Green)
+                            } else if (assignmentMessage.isNotBlank()) {
+                                Text(
+                                    assignmentMessage,
+                                    color = Color.Red,
+                                    textAlign = TextAlign.Center
+                                )
+                            } else {
+                                if (assignedMadrasaClasses.isNotEmpty()) {
+                                    Text(
+                                        "مدرسے کی مقررہ جماعتیں",
+                                        color = Green,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 19.sp
+                                    )
+                                    assignedMadrasaClasses.forEach { assignment ->
+                                        DashboardCard(
+                                            "${assignment.department} — ${assignment.className}",
+                                            "اس مقررہ مدرسہ جماعت کے طلبہ کی حاضری"
+                                        ) {
+                                            selectedTeacherDepartment = assignment.department
+                                            selectedTeacherClass = assignment.className
+                                            selectedPage = "استاد کی اپنی جماعت"
+                                        }
+                                    }
                                 }
-               
+
+                                if (assignedSchoolClass != null) {
+                                    DashboardCard(
+                                        "میری اسکول جماعت کی حاضری",
+                                        "صرف اپنی مقررہ اسکول جماعت کے طلبہ کی حاضری"
+                                    ) {
+                                        selectedPage = "اسکول"
+                                    }
+                                }
+                            }
+
+                            DashboardCard(
+                                "میری حاضری",
+                                "اپنی استاد والی حاضری دیکھیں"
+                            ) {
+                                selectedPage = "میری حاضری"
+                            }
+                        } else if (permissionLoading) {
+
+                            CircularProgressIndicator(color = Green)
+
+                            Text(
+                                "آپ کی اجازتیں حاصل کی جا رہی ہیں",
+                                color = Green
+                            )
+
+                        } else {
+
+                            if (permissionMessage.isNotBlank()) {
+                                Text(
+                                    permissionMessage,
+                                    color = Color.Red,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+
+                            if (canViewStudents) {
+                                DashboardCard(
+                                    "طلبہ کا ریکارڈ",
+                                    "شعبہ اور جماعت کے مطابق طلبہ"
+                                ) {
+                                    selectedPage = "شعبہ جات"
+                                }
+                            }
+
+                            if (canManageStudentAttendance) {
+                                DashboardCard(
+                                    "طلبہ کی حاضری",
+                                    "طلبہ کی حاضری کا نظام"
+                                ) {
+                                    selectedPage = "حاضری کے شعبہ جات"
+                                }
+                            }
+
+                            if (canViewTeachers) {
+                                DashboardCard(
+                                    "اساتذہ کا نظام",
+                                    "اساتذہ کا ریکارڈ اور حاضری"
+                                ) {
+                                    selectedPage = "اساتذہ کا نظام"
+                                }
+                            }
+
+                            if (canManageSchool) {
+                                DashboardCard(
+                                    "اسکول",
+                                    "فاؤنڈیشن، پرائمری اور سیکنڈری کا نظام"
+                                ) {
+                                    selectedPage = "اسکول"
+                                }
+                            }
+
+                            if (isSuperAdmin) {
+                                DashboardCard(
+                                    "صارفین اور اجازتیں",
+                                    "اکاؤنٹس اور اختیارات کا انتظام"
+                                ) {
+                                    selectedPage = "صارفین اور اجازتیں"
+                                }
+                            }
+
+                            if (
+                                !isSuperAdmin &&
+                                permissions.isEmpty() &&
+                                permissionMessage.isBlank()
+                            ) {
+                                Text(
+                                    "مرکزی منتظم نے ابھی آپ کو کوئی اجازت نہیں دی۔",
+                                    color = Color.Red,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        if (!isTeacher && !permissionLoading) {
+                            Spacer(Modifier.height(20.dp))
+
+                            if (isSuperAdmin || canViewStudents) {
+                                Text(
+                                    "طالب علم تلاش کریں",
+                                    color = Green,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                OutlinedTextField(
+                                    value = searchText,
+                                    onValueChange = {
+                                        searchText = it
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = {
+                                        Text("رول نمبر یا طالب علم کا نام")
+                                    },
+                                    singleLine = true
+                                )
+
+                                Button(
+                                    onClick = {
+                                        searchAllStudents(searchText)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Green
+                                    )
+                                ) {
+                                    Text("تلاش کریں")
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(24.dp))
+
+                        OutlinedButton(
+                            onClick = onLogout,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("لاگ آؤٹ کریں", color = Green)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // طالب علم کی تلاش کے نتائج
+    if (showSearchResults) {
+        AlertDialog(
+            onDismissRequest = {
+                showSearchResults = false
+            },
+            title = {
+                Text("طالب علم کی تلاش")
+            },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (searching) {
+                        CircularProgressIndicator(
+                            color = Green,
+                            modifier = Modifier.align(
+                                Alignment.CenterHorizontally
+                            )
+                        )
+                    }
+
+                    if (searchMessage.isNotEmpty()) {
+                        Text(searchMessage, color = Color.Red)
+                    }
+
+                    searchResults.forEach { student ->
+                        Card(
+                            Modifier.fillMaxWidth()
+                                .padding(vertical = 5.dp)
+                                .clickable {
+                                    selectedDepartment =
+                                        student.department.orEmpty()
+
+                                    selectedClass =
+                                        student.className.orEmpty()
+
+                                    selectedPage = "طلبہ"
+                                    showSearchResults = false
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = Color.White
+                            )
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    student.fullName,
+                                    color = Green,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
+
+                                Text(
+                                    "رول نمبر: ${student.rollNumber.orEmpty()}"
+                                )
+
+                                Text(
+                                    "شعبہ: ${student.department.orEmpty()}"
+                                )
+
+                                Text(
+                                    "جماعت: ${student.className.orEmpty()}"
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSearchResults = false
+                    }
+                ) {
+                    Text("بند کریں")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun TeacherOwnAttendanceScreen(
+    userId: String,
+    onBack: () -> Unit
+) {
+    var rows by remember {
+        mutableStateOf(emptyList<OwnTeacherAttendance>())
+    }
+
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf("") }
+
+    LaunchedEffect(userId) {
+        loading = true
+
+        try {
+            val teacher = supabase.from("teachers").select {
+                filter {
+                    eq("user_id", userId)
+                    eq("is_active", true)
+                }
+            }.decodeList<TeacherAccountLink>().firstOrNull()
+                ?: throw Exception("استاد کا ریکارڈ نہیں ملا")
+
+            rows = supabase.from("teacher_attendance").select {
+                filter {
+                    eq("teacher_id", teacher.id)
+                }
+            }.decodeList<OwnTeacherAttendance>()
+                .sortedByDescending { it.attendanceDate }
+
+        } catch (e: Exception) {
+            message = "حاضری حاصل نہیں ہوئی: ${e.message}"
+        }
+
+        loading = false
+    }
+
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text("واپس", color = Green)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    "میری حاضری",
+                    color = Green,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Text(
+                "یہ صرف دیکھنے کے لیے ہے؛ استاد اپنی حاضری تبدیل نہیں کر سکتا۔",
+                color = Color.Red
+            )
+
+            if (loading) {
+                CircularProgressIndicator(
+                    color = Green,
+                    modifier = Modifier.align(
+                        Alignment.CenterHorizontally
+                    )
+                )
+            }
+
+            if (message.isNotBlank()) {
+                Text(message, color = Color.Red)
+            }
+
+            rows.forEach { row ->
+                Card(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(row.attendanceDate)
+                        Text(row.shift ?: "شفٹ درج نہیں")
+                        Text(
+                            row.status,
+                            color = Green,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (!loading && rows.isEmpty() && message.isBlank()) {
+                Text("ابھی آپ کی حاضری درج نہیں ہوئی۔")
+            }
+        }
+    }
+}
+
+@Composable
+fun AccessDeniedScreen(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            "آپ کو اس حصے تک رسائی کی اجازت نہیں",
+            color = Green,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        Button(
+            onClick = onBack,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Green
+            )
+        ) {
+            Text("واپس جائیں")
+        }
+    }
+}
+
+@Composable
+fun DashboardCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Card(
+        Modifier.fillMaxWidth()
+            .padding(vertical = 7.dp)
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(22.dp),
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(
+                title,
+                color = Green,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                subtitle,
+                color = Color.DarkGray,
+                fontSize = 16.sp
+            )
+        }
+    }
+}
+
+@Composable
+fun TeacherManagementMenu(
+    onTeacherData: () -> Unit,
+    onTeacherAttendance: () -> Unit,
+    onBack: () -> Unit
+) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBack) {
+                    Text("واپس", color = Green)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Text(
+                    "اساتذہ کا نظام",
+                    color = Green,
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(Modifier.height(30.dp))
+
+            DashboardCard(
+                "اساتذہ کا ڈیٹا",
+                "اساتذہ کی فہرست اور ریکارڈ",
+                onTeacherData
+            )
+
+            DashboardCard(
+                "اساتذہ کی حاضری",
+                "اساتذہ کی حاضری کا انتظام",
+                onTeacherAttendance
+            )
+        }
+    }
+}
