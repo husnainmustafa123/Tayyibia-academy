@@ -184,26 +184,24 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                     Triple(
                         Triple(userList, catalog, permissionRows),
                         Triple(teachers, sections, classes),
-                        Triple(teacherAssignments, departmentRows)
+                        Pair(teacherAssignments, departmentRows)
                     )
                 }
 
                 users = result.first.first
                 permissionCatalog = result.first.second
-                permissionsByUser = result.first.third.groupBy { it.userId }
+                permissionsByUser = result.first.third.groupBy { row -> row.userId }
 
                 teacherRecords = result.second.first
                 schoolSections = result.second.second
                 schoolClasses = result.second.third
+
                 assignments = result.third.first
                 departmentAssignments = result.third.second
 
-                val schoolAssignmentRows: List<TeacherSchoolAssignmentRow> =
-    result.third.first
-
-selectedClassByTeacher = schoolAssignmentRows.associate { assignment ->
-    assignment.teacherId to assignment.schoolClassId
-}
+                selectedClassByTeacher = assignments.associate { assignment ->
+                    assignment.teacherId to assignment.schoolClassId
+                }
 
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہو سکا: ${e.message}"
