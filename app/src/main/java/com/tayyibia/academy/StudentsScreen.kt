@@ -49,7 +49,8 @@ data class StudentRecord(
     @SerialName("school_class_id") val schoolClassId: String? = null,
     @SerialName("date_of_birth") val dateOfBirth: String? = null,
     @SerialName("admission_date") val admissionDate: String? = null,
-    @SerialName("image_url") val imageUrl: String? = null
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("academy_class_id") val academyClassId: String? = null
 )
 
 private fun normalizeStudentText(value: String?): String =
@@ -66,6 +67,7 @@ fun StudentsScreen(
     val scope = rememberCoroutineScope()
 
     var students by remember { mutableStateOf(emptyList<StudentRecord>()) }
+    var currentAcademyClassId by remember { mutableStateOf<String?>(null) }
     var schoolSections by remember { mutableStateOf(emptyList<SchoolSection>()) }
     var schoolClasses by remember { mutableStateOf(emptyList<SchoolClass>()) }
 
@@ -104,12 +106,22 @@ fun StudentsScreen(
                 schoolClasses = supabase.from("school_classes")
                     .select().decodeList<SchoolClass>()
 
+                // مستقل جماعت ID نام کی تبدیلی سے نہیں بدلتی۔
+                val academyClass = supabase.from("academy_classes").select {
+                    filter {
+                        eq("department", department)
+                        eq("class_name", className)
+                    }
+                }.decodeList<TeacherAcademyClass>().firstOrNull()
+                    ?: throw Exception("یہ جماعت academy_classes میں نہیں ملی: $className")
+
+                currentAcademyClassId = academyClass.id
+
                 val allRecords = supabase.from("students")
                     .select().decodeList<StudentRecord>()
 
                 students = allRecords.filter { student ->
-                    normalizeStudentText(student.department) == normalizeStudentText(department) &&
-                        normalizeStudentText(student.className) == normalizeStudentText(className)
+                    student.academyClassId == academyClass.id
                 }
             } catch (e: Exception) {
                 message = "ریکارڈ حاصل نہیں ہوا: ${e.message}"
@@ -217,6 +229,11 @@ fun StudentsScreen(
             return
         }
 
+        if (currentAcademyClassId.isNullOrBlank()) {
+            message = "جماعت کی مستقل شناخت نہیں ملی، پہلے جماعت کا ریکارڈ درست کریں"
+            return
+        }
+
         scope.launch {
             saving = true
             message = ""
@@ -254,7 +271,8 @@ fun StudentsScreen(
                     schoolClassId = linkedSchoolClass?.id,
                     dateOfBirth = dob,
                     admissionDate = admission,
-                    imageUrl = imageUrl
+                    imageUrl = imageUrl,
+                    academyClassId = currentAcademyClassId
                 )
 
                 if (editingStudent == null) {
@@ -274,6 +292,7 @@ fun StudentsScreen(
                         set("date_of_birth", record.dateOfBirth)
                         set("admission_date", record.admissionDate)
                         set("image_url", record.imageUrl)
+                        set("academy_class_id", record.academyClassId)
                     }) {
                         filter { eq("id", studentId) }
                     }
