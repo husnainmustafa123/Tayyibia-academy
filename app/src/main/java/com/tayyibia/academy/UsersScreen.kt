@@ -68,6 +68,13 @@ private data class UsersTeacherRow(
 )
 
 @Serializable
+private data class TeacherDepartmentAssignmentRow(
+    @SerialName("teacher_id") val teacherId: String,
+    val department: String,
+    @SerialName("class_id") val classId: String? = null
+)
+
+@Serializable
 private data class TeacherSchoolAssignmentRow(
     val id: String,
     @SerialName("teacher_id") val teacherId: String,
@@ -104,6 +111,9 @@ fun UsersScreen(onBack: () -> Unit = {}) {
     }
     var assignments by remember {
         mutableStateOf<List<TeacherSchoolAssignmentRow>>(emptyList())
+    }
+    var departmentAssignments by remember {
+        mutableStateOf<List<TeacherDepartmentAssignmentRow>>(emptyList())
     }
     var selectedClassByTeacher by remember {
         mutableStateOf<Map<String, String>>(emptyMap())
@@ -166,10 +176,15 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                         .select()
                         .decodeList<TeacherSchoolAssignmentRow>()
 
+                    val departmentRows = supabase
+                        .from("teacher_department_assignments")
+                        .select()
+                        .decodeList<TeacherDepartmentAssignmentRow>()
+
                     Triple(
                         Triple(userList, catalog, permissionRows),
                         Triple(teachers, sections, classes),
-                        teacherAssignments
+                        Triple(teacherAssignments, departmentRows)
                     )
                 }
 
@@ -180,9 +195,10 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                 teacherRecords = result.second.first
                 schoolSections = result.second.second
                 schoolClasses = result.second.third
-                assignments = result.third
+                assignments = result.third.first
+                departmentAssignments = result.third.second
 
-                selectedClassByTeacher = result.third.associate {
+                selectedClassByTeacher = result.third.first.associate {
                     it.teacherId to it.schoolClassId
                 }
 
@@ -308,7 +324,12 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
         val permittedForRole = when (user.role) {
             "admin" -> permission.permissionKey != "mark_school_attendance"
-            "teacher" -> permission.permissionKey == "mark_school_attendance"
+            "teacher" -> permission.permissionKey == "mark_school_attendance" &&
+                teacherRecords.firstOrNull { it.userId == user.id }?.let { teacher ->
+                    departmentAssignments.any {
+                        it.teacherId == teacher.id && it.department == "اسکول"
+                    }
+                } == true
             else -> false
         }
 
@@ -343,6 +364,44 @@ fun UsersScreen(onBack: () -> Unit = {}) {
 
             } catch (e: Exception) {
                 message = "اجازت تبدیل نہیں ہو سکی: ${e.message}"
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun changeUserActive(user: AppUser, active: Boolean) {
+        if (!hasAccess || user.role == "super_admin" || user.id == currentUserId) {
+            message = "مرکزی منتظم یا موجودہ اکاؤنٹ کی حیثیت یہاں تبدیل نہیں کی جا سکتی"
+            return
+        }
+
+        scope.launch {
+            saving = true
+            message = ""
+            try {
+                withContext(Dispatchers.IO) {
+                    supabase.from("profiles").update({
+                        set("is_active", active)
+                    }) {
+                        filter { eq("id", user.id) }
+                    }
+
+                    if (user.role == "teacher") {
+                        val teacher = teacherRecords.firstOrNull { it.userId == user.id }
+                        if (teacher != null) {
+                            supabase.from("teachers").update({
+                                set("is_active", active)
+                            }) {
+                                filter { eq("id", teacher.id) }
+                            }
+                        }
+                    }
+                }
+                message = if (active) "صارف دوبارہ فعال کر دیا گیا" else "صارف غیر فعال کر دیا گیا"
+                loadUsers()
+            } catch (e: Exception) {
+                message = "حیثیت تبدیل نہیں ہو سکی: ${e.message}"
             } finally {
                 saving = false
             }
@@ -564,13 +623,35 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                                 else MaterialTheme.colorScheme.error
                                             )
 
+                                            if (user.role != "super_admin" && user.id != currentUserId) {
+                                                OutlinedButton(
+                                                    onClick = { changeUserActive(user, !user.isActive) },
+                                                    enabled = !saving,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(if (user.isActive) "غیر فعال کریں" else "دوبارہ فعال کریں")
+                                                }
+                                            }
+
                                             val userPermissions = when (user.role) {
                                                 "admin" -> permissionCatalog.filter {
                                                     it.permissionKey != "mark_school_attendance"
                                                 }
 
-                                                "teacher" -> permissionCatalog.filter {
-                                                    it.permissionKey == "mark_school_attendance"
+                                                "teacher" -> {
+                                                    val linkedTeacher = teacherRecords.firstOrNull {
+                                                        it.userId == user.id
+                                                    }
+                                                    if (linkedTeacher != null &&
+                                                        departmentAssignments.any {
+                                                            it.teacherId == linkedTeacher.id &&
+                                                                it.department == "اسکول"
+                                                        }
+                                                    ) {
+                                                        permissionCatalog.filter {
+                                                            it.permissionKey == "mark_school_attendance"
+                                                        }
+                                                    } else emptyList()
                                                 }
 
                                                 else -> emptyList()
@@ -638,9 +719,19 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                             }
 
                                             // استاد کے لیے اسکول جماعت مقرر کریں
+                                            val teacherForSchool = teacherRecords.firstOrNull {
+                                                it.userId == user.id
+                                            }
+                                            val hasSchoolDepartment = teacherForSchool != null &&
+                                                departmentAssignments.any {
+                                                    it.teacherId == teacherForSchool.id &&
+                                                        it.department == "اسکول"
+                                                }
+
                                             if (
                                                 user.role == "teacher" &&
-                                                user.isActive
+                                                user.isActive &&
+                                                hasSchoolDepartment
                                             ) {
                                                 HorizontalDivider(
                                                     Modifier.padding(vertical = 10.dp)
