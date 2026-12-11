@@ -462,27 +462,36 @@ fun DashboardScreen(
                         ?: throw Exception("آپ کی مقررہ اسکول جماعت نہیں ملی")
 
                     assignedClass = schoolClass.className
-                } else {
-                    val assignment = supabase
-                        .from("teacher_class_assignments")
-                        .select {
-                            filter { eq("teacher_id", teacher.id) }
-                        }
-                        .decodeList<TeacherClassAssignment>()
-                        .firstOrNull()
-                        ?: throw Exception("آپ کو ابھی کوئی جماعت مقرر نہیں کی گئی")
+                
+} else {
+    val teacherAssignments = supabase
+        .from("teacher_department_assignments")
+        .select {
+            filter {
+                eq("teacher_id", teacher.id)
+            }
+        }
+        .decodeList<TeacherDepartmentAssignment>()
 
-                    val academyClass = supabase
-                        .from("academy_classes")
-                        .select {
-                            filter { eq("id", assignment.classId) }
-                        }
-                        .decodeList<TeacherAcademyClass>()
-                        .firstOrNull()
-                        ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
+    val assignment = teacherAssignments.firstOrNull {
+        it.department != "اسکول" && it.classId != null
+    } ?: throw Exception("آپ کی کوئی مدرسہ جماعت مقرر نہیں کی گئی")
 
-                    assignedDepartment = academyClass.department
-                    assignedClass = academyClass.className
+    val academyClass = supabase
+        .from("academy_classes")
+        .select {
+            filter {
+                eq("id", assignment.classId!!)
+            }
+        }
+        .decodeList<TeacherAcademyClass>()
+        .firstOrNull()
+        ?: throw Exception("آپ کی مقررہ جماعت نہیں ملی")
+
+    assignedDepartment = academyClass.department
+    assignedClass = academyClass.className
+                }
+                
                 }
             } catch (e: Exception) {
                 assignmentMessage = e.message ?: "استاد کی جماعت حاصل نہیں ہو سکی"
