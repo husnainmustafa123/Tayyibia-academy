@@ -34,6 +34,10 @@ private val teacherDepartments = listOf(
     "شعبہ درس نظامی"
 )
 
+// بنیادی شعبہ اسکول بھی ہوسکتا ہے؛ مدرسہ کی اضافی جماعتیں
+// الگ teacher_department_assignments میں مقرر ہوں گی۔
+private val teacherBaseDepartments = teacherDepartments + "اسکول"
+
 private val teacherShifts = listOf(
     "فجر", "صبح", "ظہر", "عشاء", "مطالعہ"
 )
@@ -67,19 +71,6 @@ data class TeacherDepartmentAssignment(
 )
 
 @Serializable
-data class TeacherSchoolClass(
-    val id: String,
-    @SerialName("section_id") val sectionId: String,
-    @SerialName("class_name") val className: String
-)
-
-@Serializable
-data class TeacherSchoolClassAssignment(
-    @SerialName("teacher_id") val teacherId: String,
-    @SerialName("school_class_id") val schoolClassId: String
-)
-
-@Serializable
 data class TeacherShiftAssignment(
     val id: String? = null,
     @SerialName("teacher_id") val teacherId: String,
@@ -108,8 +99,6 @@ fun TeachersScreen(
     var assignments by remember {
         mutableStateOf(emptyList<TeacherDepartmentAssignment>())
     }
-    var schoolClasses by remember { mutableStateOf(emptyList<TeacherSchoolClass>()) }
-    var schoolAssignments by remember { mutableStateOf(emptyList<TeacherSchoolClassAssignment>()) }
     var shiftAssignments by remember {
         mutableStateOf(emptyList<TeacherShiftAssignment>())
     }
@@ -203,12 +192,6 @@ fun TeachersScreen(
                     .from("teacher_department_assignments")
                     .select()
                     .decodeList<TeacherDepartmentAssignment>()
-
-                schoolClasses = supabase.from("school_classes")
-                    .select().decodeList<TeacherSchoolClass>()
-
-                schoolAssignments = supabase.from("teacher_school_class_assignments")
-                    .select().decodeList<TeacherSchoolClassAssignment>()
 
                 shiftAssignments = supabase
                     .from("teacher_shift_assignments")
@@ -723,12 +706,6 @@ fun TeachersScreen(
                                         }
                                     }
 
-                                    schoolAssignments.firstOrNull { it.teacherId == id }?.let { a ->
-                                        val schoolName = schoolClasses.firstOrNull { it.id == a.schoolClassId }?.className
-                                            ?: "اسکول کی جماعت مقرر نہیں"
-                                        Text("شعبہ اسکول: $schoolName")
-                                    }
-
                                     Text(
                                         "شفٹیں: ${
                                             shifts.ifBlank { "مقرر نہیں" }
@@ -764,13 +741,15 @@ fun TeachersScreen(
                                         TextButton(
                                             onClick = {
                                                 classTeacher = teacher
-                                                selectedDepartment = teacherAssignments.firstOrNull()?.department
-                                                    ?: if (schoolAssignments.any { it.teacherId == id }) "اسکول" else teacher.department
-                                                selectedClassId = if (selectedDepartment == "اسکول") {
-                                                    schoolAssignments.firstOrNull { it.teacherId == id }?.schoolClassId.orEmpty()
-                                                } else {
-                                                    teacherAssignments.firstOrNull { it.department == selectedDepartment }?.classId.orEmpty()
-                                                }
+                                                selectedDepartment =
+                                                    teacherAssignments.firstOrNull()
+                                                        ?.department
+                                                        ?: teacher.department
+                                                selectedClassId =
+                                                    teacherAssignments.firstOrNull {
+                                                        it.department ==
+                                                            selectedDepartment
+                                                    }?.classId.orEmpty()
                                             }
                                         ) {
                                             Text("شعبہ / جماعت")
@@ -886,7 +865,7 @@ fun TeachersScreen(
                             departmentMenu,
                             { departmentMenu = false }
                         ) {
-                            teacherDepartments.forEach { d ->
+                            teacherBaseDepartments.forEach { d ->
                                 DropdownMenuItem(
                                     text = { Text(d) },
                                     onClick = {
@@ -1092,7 +1071,6 @@ fun TeachersScreen(
         val matchingClasses = classes.filter {
             it.department == selectedDepartment
         }
-        val matchingSchoolClasses = schoolClasses
 
         val existingAssignment = assignments.firstOrNull {
             it.teacherId == teacher.id &&
@@ -1108,7 +1086,6 @@ fun TeachersScreen(
             },
             text = {
                 Column {
-                    Text("ایک استاد کو درسِ نظامی اور اسکول سمیت متعدد شعبوں میں الگ الگ جماعت دی جا سکتی ہے۔")
                     Text("پہلے شعبہ منتخب کریں")
 
                     Box {
@@ -1129,16 +1106,18 @@ fun TeachersScreen(
                             departmentMenuForAssignment,
                             { departmentMenuForAssignment = false }
                         ) {
-                            (teacherDepartments + "اسکول").forEach { d ->
+                            teacherDepartments.forEach { d ->
                                 DropdownMenuItem(
                                     text = { Text(d) },
                                     onClick = {
                                         selectedDepartment = d
-                                        selectedClassId = if (d == "اسکول") {
-                                            schoolAssignments.firstOrNull { it.teacherId == teacher.id }?.schoolClassId.orEmpty()
-                                        } else {
-                                            assignments.firstOrNull { it.teacherId == teacher.id && it.department == d }?.classId.orEmpty()
-                                        }
+
+                                        selectedClassId =
+                                            assignments.firstOrNull {
+                                                it.teacherId == teacher.id &&
+                                                    it.department == d
+                                            }?.classId.orEmpty()
+
                                         departmentMenuForAssignment = false
                                     }
                                 )
@@ -1161,11 +1140,9 @@ fun TeachersScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                if (selectedDepartment == "اسکول") {
-                                    matchingSchoolClasses.firstOrNull { it.id == selectedClassId }?.className ?: "اسکول کی جماعت منتخب کریں"
-                                } else {
-                                    matchingClasses.firstOrNull { it.id == selectedClassId }?.className ?: "جماعت منتخب کریں"
-                                }
+                                matchingClasses.firstOrNull {
+                                    it.id == selectedClassId
+                                }?.className ?: "جماعت منتخب کریں"
                             )
                         }
 
@@ -1173,14 +1150,14 @@ fun TeachersScreen(
                             classMenu,
                             { classMenu = false }
                         ) {
-                            if (selectedDepartment == "اسکول") {
-                                matchingSchoolClasses.forEach { c ->
-                                    DropdownMenuItem(text = { Text(c.className) }, onClick = { selectedClassId = c.id; classMenu = false })
-                                }
-                            } else {
-                                matchingClasses.forEach { c ->
-                                    DropdownMenuItem(text = { Text(c.className) }, onClick = { selectedClassId = c.id; classMenu = false })
-                                }
+                            matchingClasses.forEach { c ->
+                                DropdownMenuItem(
+                                    text = { Text(c.className) },
+                                    onClick = {
+                                        selectedClassId = c.id
+                                        classMenu = false
+                                    }
+                                )
                             }
                         }
                     }
@@ -1198,8 +1175,7 @@ fun TeachersScreen(
                 TextButton(
                     enabled = !saving &&
                         selectedClassId.isNotBlank() &&
-                        selectedDepartment.isNotBlank() &&
-                        (if (selectedDepartment == "اسکول") matchingSchoolClasses.any { it.id == selectedClassId } else matchingClasses.any { it.id == selectedClassId }),
+                        selectedDepartment.isNotBlank(),
                     onClick = {
                         val teacherId = teacher.id
                             ?: return@TextButton
@@ -1207,33 +1183,33 @@ fun TeachersScreen(
                         scope.launch {
                             saving = true
                             try {
-                                if (selectedDepartment == "اسکول") {
-                                    val schoolClass = schoolClasses.firstOrNull { it.id == selectedClassId }
-                                        ?: throw Exception("اسکول کی درست جماعت منتخب کریں")
-                                    supabase.from("teacher_school_class_assignments").delete {
-                                        filter { eq("teacher_id", teacherId) }
+                                val classRow = classes.firstOrNull {
+                                    it.id == selectedClassId &&
+                                        it.department == selectedDepartment
+                                } ?: throw Exception(
+                                    "منتخب جماعت اس شعبے سے تعلق نہیں رکھتی"
+                                )
+
+                                // صرف اسی استاد اور اسی شعبے کی پرانی
+                                // اسائنمنٹ تبدیل کی جاتی ہے۔
+                                supabase.from(
+                                    "teacher_department_assignments"
+                                ).delete {
+                                    filter {
+                                        eq("teacher_id", teacherId)
+                                        eq("department", selectedDepartment)
                                     }
-                                    supabase.from("teacher_school_class_assignments").insert(
-                                        TeacherSchoolClassAssignment(teacherId, schoolClass.id)
-                                    )
-                                    // ڈیش بورڈ کے لیے اسکول شعبے کی موجودگی بھی محفوظ کریں۔
-                                    supabase.from("teacher_department_assignments").delete {
-                                        filter { eq("teacher_id", teacherId); eq("department", "اسکول") }
-                                    }
-                                    supabase.from("teacher_department_assignments").insert(
-                                        TeacherDepartmentAssignment(teacherId = teacherId, department = "اسکول", classId = null)
-                                    )
-                                } else {
-                                    val classRow = classes.firstOrNull { it.id == selectedClassId && it.department == selectedDepartment }
-                                        ?: throw Exception("منتخب جماعت اس شعبے سے تعلق نہیں رکھتی")
-                                    // صرف منتخب شعبے کی اسائنمنٹ بدلے گی؛ باقی برقرار رہیں گی۔
-                                    supabase.from("teacher_department_assignments").delete {
-                                        filter { eq("teacher_id", teacherId); eq("department", selectedDepartment) }
-                                    }
-                                    supabase.from("teacher_department_assignments").insert(
-                                        TeacherDepartmentAssignment(teacherId = teacherId, department = selectedDepartment, classId = classRow.id)
-                                    )
                                 }
+
+                                supabase.from(
+                                    "teacher_department_assignments"
+                                ).insert(
+                                    TeacherDepartmentAssignment(
+                                        teacherId = teacherId,
+                                        department = selectedDepartment,
+                                        classId = classRow.id
+                                    )
+                                )
 
                                 classTeacher = null
                                 message = "شعبہ وار جماعت محفوظ ہوگئی"
