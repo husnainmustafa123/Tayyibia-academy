@@ -75,6 +75,12 @@ private data class TeacherDepartmentAssignmentRow(
 )
 
 @Serializable
+private data class TeacherSchoolDepartmentInsert(
+    @SerialName("teacher_id") val teacherId: String,
+    val department: String
+)
+
+@Serializable
 private data class TeacherSchoolAssignmentRow(
     val id: String,
     @SerialName("teacher_id") val teacherId: String,
@@ -728,6 +734,51 @@ fun UsersScreen(onBack: () -> Unit = {}) {
                                                     it.teacherId == teacherForSchool.id &&
                                                         it.department == "اسکول"
                                                 }
+
+                                            if (
+                                                user.role == "teacher" &&
+                                                user.isActive &&
+                                                teacherForSchool != null &&
+                                                !hasSchoolDepartment
+                                            ) {
+                                                HorizontalDivider(
+                                                    Modifier.padding(vertical = 10.dp)
+                                                )
+                                                Text(
+                                                    "اس استاد کو اسکول میں بھی پڑھانے کے لیے مقرر کریں",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = UsersGreen,
+                                                    fontSize = 15.sp
+                                                )
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            saving = true
+                                                            try {
+                                                                withContext(Dispatchers.IO) {
+                                                                    supabase.from("teacher_department_assignments")
+                                                                        .insert(
+                                                                            TeacherSchoolDepartmentInsert(
+                                                                                teacherId = teacherForSchool.id,
+                                                                                department = "اسکول"
+                                                                            )
+                                                                        )
+                                                                }
+                                                                message = "${user.fullName}: اسکول میں پڑھانے کی اجازت مقرر ہوگئی"
+                                                                loadUsers()
+                                                            } catch (e: Exception) {
+                                                                message = "اسکول کی اسائنمنٹ نہیں بنی: ${e.message}"
+                                                            } finally {
+                                                                saving = false
+                                                            }
+                                                        }
+                                                    },
+                                                    enabled = !saving,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text("اسکول میں بھی مقرر کریں")
+                                                }
+                                            }
 
                                             if (
                                                 user.role == "teacher" &&
